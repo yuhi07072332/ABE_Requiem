@@ -19,8 +19,8 @@ tools/      ← inspectorなどの`genk`が必要なツール
 
 ## コンパイル
 
-> [!WARNING]
-> `g++`(バージョン16以上), `mingw32-make`(Windows), `cmake` が必要です。
+> [!NOTE]
+> `g++`(バージョン16以上), `mingw32-make`(Windows), `cmake` が必要です
 
 - Windowsでは
 
@@ -35,8 +35,7 @@ tools/      ← inspectorなどの`genk`が必要なツール
 ```
 
 > [!NOTE]
-> ビルドするときに`build`ディレクトリが作成されますが、特に気にする必要はないです。
-> コンパイルされた実行ファイルは`build/`下ではなく現在のディレクトリに生成されます。
+> コンパイルされた実行ファイルは`build/`下ではなく現在のディレクトリに生成されます
 
 ## 使い方
 
@@ -69,7 +68,7 @@ pip install -r tools/requirement.txt
 genkのGUIラッパー
 
 > [!NOTE]
-> tkinterがpython環境に必要です
+> python環境にtkinterが必要です
 
 #### 使い方
 
