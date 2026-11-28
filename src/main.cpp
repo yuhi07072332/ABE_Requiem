@@ -111,7 +111,8 @@ void all(const Option& opt) {
                 out_building,
                 out_building_filename,
                 opt.colorful_buildings,
-                opt.minecraft);
+                opt.minecraft,
+                opt.emphasize_outline);
 
     std::println("{} {}, {}, {}に出力しました",
                  "完了" | deco::fg(deco::bright_green) | deco::bold,

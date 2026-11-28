@@ -144,7 +144,8 @@ void export_vrml(const MapData& data,
                 std::ostream& out_building,
                 std::string_view out_building_filename,
                 bool colorful_buildings,
-                bool minecraft);
+                bool minecraft,
+                bool emphasize_outline);
 
 /* ----- input ----- */
 

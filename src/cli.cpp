@@ -140,16 +140,25 @@ Option parse_args(int argc, const char** argv) {
         .metavar("<N>")
         .help("建物輪郭削減の強度を指定[デフォルト=1]");
 
-    parser.add_argument("-a", "--append")
+    parser.add_argument("--emphasize-outline")
         .flag()
-        .help("出力する際にファイルを上書きするのではなく追加する")
-        .store_into(opt.append);
+        .help("建物輪郭を強調する")
+        .store_into(opt.emphasize_outline);
 
     parser.add_argument("--colorful-buildings")
         .flag()
         .help("建物をカラフルにして出力")
         .store_into(opt.colorful_buildings);
 
+    parser.add_argument("--minecraft")
+        .flag()
+        .store_into(opt.minecraft)
+        .help("建物のVRML化をMinecraftスタイルにする\x1b[1;31m(閲覧注意)\x1b[;m");
+
+    parser.add_argument("-a", "--append")
+        .flag()
+        .help("出力する際にファイルを上書きするのではなく追加する")
+        .store_into(opt.append);
     parser.add_argument("-h", "--help")
         .flag()
         .help("ヘルプメッセージを出力")
