@@ -110,10 +110,6 @@ Option parse_args(int argc, const char** argv) {
             }
         });
 
-    parser.add_argument("--minecraft")
-        .flag()
-        .store_into(opt.minecraft)
-        .help("建物のVRML化をMinecraftスタイルにする\x1b[1;31m(集合体恐怖症閲覧注意)\x1b[;m");
 
     parser.add_argument("--smooth-ground")
         .store_into(opt.smooth_ground_threshold)
@@ -149,6 +145,11 @@ Option parse_args(int argc, const char** argv) {
         .flag()
         .help("建物をカラフルにして出力")
         .store_into(opt.colorful_buildings);
+
+    parser.add_argument("--minecraft")
+        .flag()
+        .store_into(opt.minecraft)
+        .help("建物のVRML化をMinecraftスタイルにする\x1b[1;31m(閲覧注意)\x1b[;m");
 
     parser.add_argument("-h", "--help")
         .flag()

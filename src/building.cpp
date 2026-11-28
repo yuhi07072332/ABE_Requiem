@@ -9,6 +9,7 @@
 #include <ranges>
 #include <set>
 #include <vector>
+#include <queue>
 
 #include "genk.hpp"
 
@@ -17,7 +18,7 @@ namespace views = std::views;
 // clang-format off
 
 /// 4近傍
-[[maybe_unused]] constexpr std::array<Coord, 4> n4_dirs = {{
+constexpr std::array<Coord, 4> n4_dirs = {{
     {0, -1},
     {-1, 0},
     {0, 1},
@@ -36,6 +37,10 @@ constexpr std::array<Coord, 8> n8_dirs = {{
     {-1, -1},
 }};
 
+// clang-format on
+
+constexpr double INNER_OUTLINE_HEIGHT_MIN = 4;
+
 void Building::append(Coord c) {
     coords.insert(c);
     top_left.i = std::min(top_left.i, c.i);
@@ -44,16 +49,46 @@ void Building::append(Coord c) {
     bottom_right.j = std::max(bottom_right.j, c.j);
 }
 
-// clang-format on
-
 // bool is_n4(Coord dir) { return dir.i == 0 || dir.j == 0; }
 
 auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
 
 /// @brief 建物の内部でさらに輪郭を追加
-/// @details 8近傍の
+/// @details BFSで建物内部を探索し、4近傍の高さの差が一定値以上ならば輪郭とする
 static void scan_height_edges(Building& building, MapData& data) {
-    
+    auto is_edge = [&](Coord c) {
+        double min_height = std::numeric_limits<double>::max();
+        for (Coord dc : n4_dirs) {
+            const Coord nc = c + dc;
+            min_height = std::min(min_height, data.at(nc));
+        }
+        assert(min_height != std::numeric_limits<double>::max());
+
+        return data.at(c) - min_height >= INNER_OUTLINE_HEIGHT_MIN;
+    };
+
+    std::set<Coord> visited;
+    std::queue<Coord> queue;
+
+    const Coord start = *building.coords.begin();
+    queue.push(start);
+    visited.insert(start);
+
+    while (!queue.empty()) {
+        Coord c = queue.front();
+        queue.pop();
+
+        if (data.type_at(c) != Type::BuildingOutline && is_edge(c)) 
+            data.type_at(c) = Type::BuildingOutline;
+
+        for (Coord dc : n4_dirs) {
+            const Coord nc = c + dc;
+            if (!visited.contains(nc) && building.coords.contains(nc)) {
+                queue.push(nc);
+                visited.insert(nc);
+            }
+        }
+    }
 }
 
 struct TraceState {
@@ -100,11 +135,11 @@ static std::optional<TraceState> trace_next(TraceState state,
 /// 時計回りに探索する
 ///
 /// @details
-/// * 輪郭が閉路でなかった場合はnulloptを返す
+/// * 輪郭が閉路でなかった場合は輪郭をBuildingに戻し、nulloptを返す
 /// * 閉路の末尾の点は最初の点と一致する
 /// 参考:
 /// https://www.imageprocessingplace.com/downloads_V3/root_downloads/tutorials/contour_tracing_Abeer_George_Ghuneim/moore.html
-static std::optional<std::vector<Coord>> mnt(const MapData& data,
+static std::optional<std::vector<Coord>> mnt(MapData& data,
                                              Coord begin,
                                              const Building& building,
                                              const std::set<Coord>& visited) {
@@ -134,11 +169,15 @@ static std::optional<std::vector<Coord>> mnt(const MapData& data,
         outline_path.push_back(curr_state->current);
     }
 
+    // 閉曲線ではない
+    for (Coord c : outline_path) {
+        data.type_at(c) = Type::Building;
+    }
     return std::nullopt;
 }
 
 /// @brief Buildingの全ての輪郭を時計回りの閉路としてoutline_pathsに格納
-static void trace_outlines(const MapData& data, Building& building) {
+static void trace_outlines(Building& building, MapData& data) {
     std::set<Coord> visited;
 
     for (Coord c : building.coords) {
@@ -257,8 +296,12 @@ static void rdp(Building& building,
 
 /// @brief 建物に対して輪郭追跡と輪郭削減を行う
 void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
+    std::println("輪郭検出...");
+    for (auto& building : data.buildings) scan_height_edges(building, data);
+    show_mapdata_types(data);
     std::println("輪郭追跡...");
-    for (auto& building : data.buildings) trace_outlines(data, building);
+    for (auto& building : data.buildings) trace_outlines(building, data);
+    show_mapdata_types(data);
     std::println("輪郭平滑化...");
     for (auto& building : data.buildings) {
         const std::size_t before = building.coords.size();

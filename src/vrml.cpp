@@ -362,7 +362,6 @@ void export_vrml(const MapData& data,
                            rgb.r, rgb.g, rgb.b);
     };
 
-
     constexpr std::string_view MAIN_VRML = R"({}
 Inline {{
     url "{}"
@@ -377,6 +376,7 @@ Inline {{
         {0, 0}, {0, data.cols - 1},
         {data.rows - 1, 0}, {data.rows - 1, data.cols - 1}
     }};
+
 
     std::vector<Coord> ground_coords;
 
@@ -422,8 +422,10 @@ Inline {{
         for (const auto& [i, building] 
             : data.buildings | std::views::enumerate) {
             IndexedFaceSet building_ifs = IndexedFaceSet(building_color(i));
-            if (minecraft)
+            if (minecraft) {
+                std::println("minecraft");
                 add_building_columns(building_ifs, data, building);
+            }
             else {
                 add_building_top(building_ifs, data, building);
                 add_building_wall(building_ifs, data, building);
@@ -433,7 +435,14 @@ Inline {{
     } else {
         IndexedFaceSet building_ifs = IndexedFaceSet("0.96 0.47 0.38");
         for (const auto& building : data.buildings) {
-            add_building_columns(building_ifs, data, building);
+            if (minecraft) {
+                std::println("minecraft");
+                add_building_columns(building_ifs, data, building);
+            }
+            else {
+                add_building_top(building_ifs, data, building);
+                add_building_wall(building_ifs, data, building);
+            }
         }
         building_ifs.write_to(out_building);
     }
