@@ -50,6 +50,12 @@ void Building::append(Coord c) {
 
 auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
 
+/// @brief 建物の内部でさらに輪郭を追加
+/// @details 8近傍の
+static void scan_height_edges(Building& building, MapData& data) {
+    
+}
+
 struct TraceState {
     Coord current;
     Coord backtrack;
@@ -132,7 +138,7 @@ static std::optional<std::vector<Coord>> mnt(const MapData& data,
 }
 
 /// @brief Buildingの全ての輪郭を時計回りの閉路としてoutline_pathsに格納
-static void scan_outlines(const MapData& data, Building& building) {
+static void trace_outlines(const MapData& data, Building& building) {
     std::set<Coord> visited;
 
     for (Coord c : building.coords) {
@@ -148,7 +154,7 @@ static void scan_outlines(const MapData& data, Building& building) {
 }
 
 /// @brief outline_pathに対して直線の簡略化を行う
-[[maybe_unused]] static void simplify_outline_old(
+static void simplify_outline_old(
     Building& building, std::vector<Coord>& outline_path) {
     if (outline_path.size() < 2) return;
 
@@ -174,6 +180,10 @@ static void scan_outlines(const MapData& data, Building& building) {
 }
 
 /// @brief RDPアルゴリズムを再帰的に適用して中間座標を削除する
+///
+/// @details
+/// 参考:
+/// https://en.wikipedia.org/wiki/Ramer%E2%80%93Douglas%E2%80%93Peucker_algorithm
 static void rdp(Building& building,
                 const std::vector<Coord>& outline_path,
                 std::size_t first,
@@ -220,10 +230,6 @@ static void rdp(Building& building,
 }
 
 /// @brief 輪郭のパスに対してRDPアルゴリズムで削減を行う
-///
-/// @details
-/// 参考:
-/// https://en.wikipedia.org/wiki/Ramer%E2%80%93Douglas%E2%80%93Peucker_algorithm
 [[maybe_unused]] static void simplify_outlines(MapData& data, Building& building, std::uint32_t epsilon) {
     for (auto& outline_path : building.outline_paths) {
         if (outline_path.size() < 3) continue;
@@ -252,7 +258,7 @@ static void rdp(Building& building,
 /// @brief 建物に対して輪郭追跡と輪郭削減を行う
 void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
     std::println("輪郭追跡...");
-    for (auto& building : data.buildings) scan_outlines(data, building);
+    for (auto& building : data.buildings) trace_outlines(data, building);
     std::println("輪郭平滑化...");
     for (auto& building : data.buildings) {
         const std::size_t before = building.coords.size();

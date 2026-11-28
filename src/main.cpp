@@ -96,7 +96,7 @@ void all(const Option& opt) {
     MapData data = read_map(opt.input_files);
     exec_all(data, opt);
 
-    std::println("{}", "VRML化" | hl);
+    std::println("{}", "VRML化..." | hl);
     auto out = opt.open_output_file();
 
     auto [out_ground, out_ground_filename] =
@@ -125,23 +125,11 @@ void dry_run(const Option& opt) {
     exec_all(data, opt);
 }
 
-void show_classify(const Option& opt) {
-    MapData data = read_map(opt.input_files);
-    classify_map(data);
-    show_mapdata_types(data);
-}
-
 void show_buildings(const Option& opt) {
     MapData data = read_map(opt.input_files);
     classify_map(data);
     show_mapdata_buildings(data);
 }
-
-void show_heights(const Option& opt) {
-    MapData data = read_map(opt.input_files);
-    show_mapdata_heights(data);
-}
-
 
 void inspect(const Option& opt) {
     // 入力ファイルが指定されていない場合はエラー
@@ -236,8 +224,6 @@ int main(int argc, const char** argv) {
         add_command("all", "すべてのアルゴリズムとVRML化を実行", all);
         add_command("dry-run", "すべてのアルゴリズム実行(VRML化はしない)", dry_run);
 
-        add_command("show-heights", "点群の高さを図示", show_heights);
-        add_command("show-classify", "classifyの結果を図示", show_classify);
         add_command("show-buildings", "建物を色分けで図示", show_buildings);
 
         add_command(

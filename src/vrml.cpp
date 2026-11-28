@@ -20,6 +20,8 @@
 
 namespace views = std::views;
 
+inline constexpr std::string_view VRML_HEADER = "#VRML V2.0 utf8";
+
 /// 点群をElevationGridで出力
 void write_elevation_grid(std::ostream& os, const MapData& data) {
     constexpr std::string_view FMT1 = R"(
@@ -174,7 +176,7 @@ static void add_ground(IndexedFaceSet& ifs,
 }
 
 /// 制限付きドロネー三角形分割を使って建物の上面をIndexedFaceSetに追加
-[[maybe_unused]] static void add_building_top(IndexedFaceSet& ifs,
+static void add_building_top(IndexedFaceSet& ifs,
                              const MapData& data,
                              const Building& building) {
     auto valid_coords = building.coords
@@ -222,7 +224,7 @@ static void add_ground(IndexedFaceSet& ifs,
 }
 
 /// 建物の壁をIndexedFaceSetに追加
-[[maybe_unused]] static void add_building_wall(IndexedFaceSet& ifs,
+static void add_building_wall(IndexedFaceSet& ifs,
                               const MapData& data,
                               const Building& building) {
     for (const auto& outline : building.outline_paths) {
