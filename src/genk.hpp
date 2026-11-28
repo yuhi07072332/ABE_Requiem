@@ -121,6 +121,7 @@ std::map<int, int> calc_frequency(const std::vector<double>& heights,
 /* ----- building ----- */
 
 void process_buildings(MapData& data, std::uint32_t level);
+void test_mnt();
 
 /* ----- missing ----- */
 

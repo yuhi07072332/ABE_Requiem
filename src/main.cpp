@@ -213,7 +213,9 @@ void inspect(const Option& opt) {
         throw std::runtime_error("inspect: integrated viewer failed to start");
 }
 
-void test() {}
+void test() {
+    test_mnt();
+}
 
 // ┌                                                         ┐
 // │                          main                           │

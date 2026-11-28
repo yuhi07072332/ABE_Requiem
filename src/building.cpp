@@ -2,7 +2,6 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
-#include <exception>
 #include <format>
 #include <limits>
 #include <optional>
@@ -320,175 +319,79 @@ void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
 }
 
 // ──────────────────────────────── test ─────────────────────────────
-#if 0
 
-static constexpr int TEST_DATA_SIZE = 32;
-
-/// テスト用仮データ
-static consteval auto test_type_grid() {
-    constexpr std::array<std::uint32_t, TEST_DATA_SIZE> type_grid = {
-        // clang-format off
-    0b00000000000000000000000000000000,
-    0b00000000000000000000000000000000,
-    0b00111111100000000000000010000000,
-    0b00111111100000000000000010000000,
-    0b00111111100000000000000111000000,
-    0b00111111100000000000000111000000,
-    0b00111111100000000000001111100000,
-    0b00111111100000000000001111100000,
-    0b00111111100000000000011111110000,
-    0b00000000000000000000011111110000,
-    0b00000000000000000000111111111000,
-    0b00000000000000000000000000000000,
-    0b00000000000000000000000000000000,
-    0b00111100000000000000001111000000,
-    0b00111100000000000000111111110000,
-    0b00111100000000000001111111000000,
-    0b00111100000000000001111111000000,
-    0b00111100000000000000111111111100,
-    0b00111111111110000001111111111100,
-    0b00111111111110000000011111111000,
-    0b00111111111110000000000111110000,
-    0b00111111111110000000000000000000,
-    0b00000000000000000001111111111100,
-    0b00000000000000000111111111111100,
-    0b00000000000000001111000000011110,
-    0b00000000000000001110001110001110,
-    0b00001000000000001110011111001110,
-    0b00000000000000001110001111001110,
-    0b00000000000000001111000000011110,
-    0b01111111111110000111111111111100,
-    0b00000000000000000001111111110000,
-    0b00000000000000000000000000000000,
-        // clang-format on
-    };
-
-    std::array<Type, TEST_DATA_SIZE * TEST_DATA_SIZE> converted_arr;
-    Matrix<Type> converted {
-        converted_arr.data(), TEST_DATA_SIZE, TEST_DATA_SIZE};
-
-    for (int i = 0; i < TEST_DATA_SIZE; ++i) {
-        for (int j = 0; j < TEST_DATA_SIZE; ++j) {
-            int type_bit = type_grid[i] >> (TEST_DATA_SIZE - 1 - j);
-            type_bit &= 0b1;
-            converted[i, j] = type_bit ? Type::Building : Type::Ground;
-        }
-    }
-
-    return converted_arr;
-}
-
-
-template <typename F>
-static void print_type_grid(Matrix<const Type> type_grid,
-                            Coord top_left,
-                            Coord bottom_right,
-                            const F& filter) {
-    using deco::fg;
-
-    for (int i = top_left.i; i <= bottom_right.i; ++i) {
-        for (int j = top_left.j; j <= bottom_right.j; ++j) {
-            if (!filter(Coord {i, j})) {
-                std::print("{}", '.' | deco::dim);
-                continue;
-            }
-            switch (type_grid[i, j]) {
-                case Type::Building:
-                    std::print("{}", 'B' | fg(deco::bright_blue));
-                    break;
+static void print_test_type_grid(const MapData& data) {
+    for (int i = 0; i < data.rows; ++i) {
+        for (int j = 0; j < data.cols; ++j) {
+            switch (data.type_at(i, j)) {
                 case Type::BuildingOutline:
                     std::print("O");
                     break;
+                case Type::Building:
+                    std::print("B");
+                    break;
                 default:
-                    std::print("{}", '.' | deco::dim);
+                    std::print(".");
+                    break;
             }
         }
-        std::print("\n");
+        std::println();
     }
 }
 
-static void print_type_grid(Matrix<const Type> type_grid) {
-    const Coord bottom_right = {
-        static_cast<int>(type_grid.extent(0) - 1),
-        static_cast<int>(type_grid.extent(1) - 1),
-    };
-    print_type_grid(type_grid,
-                    {0, 0},
-                    bottom_right,
-                    []([[maybe_unused]] Coord c) { return true; });
-}
+/// mnt()の閉曲線判定をテスト
+/// 左上の矩形は閉曲線として残り、下側の線分はBuildingへ戻される
+void test_mnt() {
+    constexpr int rows = 8;
+    constexpr int cols = 12;
 
-static void print_building(Matrix<const Type> type_grid,
-                           const Building& building,
-                           const auto& filter) {
-    print_type_grid(
-        type_grid,
-        building.top_left,
-        building.bottom_right,
-        [&](Coord c) { return building.coords.contains(c) && filter(c); });
-}
-
-static void print_building(Matrix<const Type> type_grid,
-                           const Building& building) {
-    print_building(type_grid, building, []([[maybe_unused]]Coord c) { 
-        return true;
-    });
-}
-
-/// 輪郭検出アルゴリズムをテスト
-void test_building_algor() {
-    constexpr int rows = TEST_DATA_SIZE;
-    constexpr int cols = TEST_DATA_SIZE;
-
-    constexpr auto type_grid_arr = test_type_grid();
-
-    MapData data = MapData {
+    MapData data = {
         .grid = std::vector<double>(rows * cols, 0),
-        .types = std::vector<Type>(type_grid_arr.begin(), type_grid_arr.end()),
-        .buildings = std::vector<Building>{},
+        .types = std::vector<Type>(rows * cols, Type::Ground),
+        .buildings = {},
         .x = 0,
         .z = 0,
         .rows = rows,
         .cols = cols,
     };
-    Matrix<Type> type_grid {data.types.data(), TEST_DATA_SIZE, TEST_DATA_SIZE};
+    Building building;
 
-    std::println("{}", "入力: " | deco::bold);
-    print_type_grid(type_grid);
+    const auto add_outline = [&](Coord c) {
+        building.append(c);
+        data.type_at(c) = Type::BuildingOutline;
+    };
 
-    std::println("{}", "\n輪郭検出: " | deco::bold);
-    find_building_outline(data);
-    print_type_grid(type_grid);
-
-    auto buildings = ccl_buildings(data);
-    std::println("{}", "\n建物検出:" | deco::bold);
-    std::println("建物数: {}",
-                 buildings.size() | deco::fg(deco::bright_yellow));
-
-    int count = 1;
-    for (auto& building : buildings) {
-        std::println("\n建物{}: ({}, {}) ~ ({}, {}):\n",
-                     count++,
-                     building.top_left.i,
-                     building.top_left.j,
-                     building.bottom_right.i,
-                     building.bottom_right.j);
-
-        print_building(type_grid, building);
-        scan_outlines(data, building);
-        std::println("輪郭数: {}", building.outline_paths.size());
-        for (const auto [i, outline_path] :
-             building.outline_paths | views::enumerate) {
-            std::println("\n輪郭{}: \n", i + 1);
-            print_building(type_grid, building, [&](Coord c){
-                return std::ranges::contains(outline_path, c);
-            });
-            std::println("\n削減: \n");
-            simplify_outline(building, outline_path);
-            print_building(type_grid, building, [&](Coord c){
-                return std::ranges::contains(outline_path, c);
-            });
-        }
+    // 閉曲線
+    for (int j = 1; j <= 4; ++j) {
+        add_outline({1, j});
+        add_outline({3, j});
     }
+    for (int i = 2; i < 3; ++i) {
+        add_outline({i, 1});
+        add_outline({i, 4});
+    }
+
+    // 開いた輪郭
+    for (int j = 1; j <= 4; ++j)
+        add_outline({5, j});
+
+    std::println("追跡前:");
+    print_test_type_grid(data);
+
+    trace_outlines(building, data);
+
+    assert(building.outline_paths.size() == 1);
+    assert(data.type_at(5, 1) == Type::Building);
+    assert(data.type_at(5, 4) == Type::Building);
+
+    std::println("追跡後:");
+    print_test_type_grid(data);
+    std::println("閉曲線数: {}", building.outline_paths.size());
+    for (const auto& [i, path] : building.outline_paths | views::enumerate) {
+        std::print("閉曲線 {}:", i + 1);
+        for (Coord c : path)
+            std::print(" ({}, {})", c.i, c.j);
+        std::println();
+    }
+    std::println("開いた輪郭: Buildingへ戻しました");
 }
-#endif
