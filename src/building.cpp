@@ -2,6 +2,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <exception>
 #include <format>
 #include <limits>
 #include <optional>
@@ -151,8 +152,9 @@ static std::optional<std::vector<Coord>> mnt(MapData& data,
     TraceState init_state = {.current = begin,
                              .backtrack = begin - Coord {0, 1}};
 
-    std::vector<Coord> outline_path = {begin};
+    assert(data.type_at(init_state.backtrack) != Type::BuildingOutline);
 
+    std::vector<Coord> outline_path = {begin};
     std::optional<TraceState> curr_state = init_state;
 
     while (true) {
@@ -183,10 +185,14 @@ static void trace_outlines(Building& building, MapData& data) {
     for (Coord c : building.coords) {
         if (visited.contains(c)) continue;
         if (data.type_at(c) == Type::BuildingOutline) {
+            const Coord back = c - Coord{0, 1};
+            if (!data.contains(back) 
+                || data.type_at(back) == Type::BuildingOutline) 
+                continue;
+
             auto outline = mnt(data, c, building, visited);
             if (!outline) continue;
-            for (Coord c : *outline)
-                visited.insert(c);
+            for (Coord c : *outline) visited.insert(c);
             building.outline_paths.emplace_back(std::move(*outline));
         }
     }
