@@ -347,7 +347,8 @@ void export_vrml(const MapData& data,
                 std::ostream& out_building,
                 std::string_view out_building_filename,
                 bool colorful_buildings,
-                bool minecraft) {
+                bool minecraft,
+                bool emphasize_outline) {
     auto building_color = [&](std::size_t index) -> std::string {
         constexpr double GOLDEN_ANGLE = 137.50776405003785;
 
@@ -361,6 +362,9 @@ void export_vrml(const MapData& data,
         return std::format("{:.4f} {:.4f} {:.4f}",
                            rgb.r, rgb.g, rgb.b);
     };
+
+    constexpr std::string_view GROUND_COLOR = "0.35 0.43 0.67";
+    constexpr std::string_view BUILDING_COLOR = "0.96 0.47 0.38";
 
     constexpr std::string_view MAIN_VRML = R"({}
 Inline {{
@@ -406,7 +410,7 @@ Inline {{
     if (colorful_buildings) {
         ground_diffuse_color = "0.3 0.3 0.3";
     } else {
-        ground_diffuse_color =  "0.35 0.43 0.67";
+        ground_diffuse_color = GROUND_COLOR;
     }
 
     IndexedFaceSet ground_ifs = IndexedFaceSet(std::move(ground_diffuse_color));
@@ -418,33 +422,43 @@ Inline {{
 
     std::print(out_building, VRML_HEADER);
 
-    if (colorful_buildings) {
-        for (const auto& [i, building] 
-            : data.buildings | std::views::enumerate) {
-            IndexedFaceSet building_ifs = IndexedFaceSet(building_color(i));
-            if (minecraft) {
+    if (minecraft) {
+        if (colorful_buildings) {
+            for (const auto& [i, building]
+                : data.buildings | std::views::enumerate) {
+                IndexedFaceSet building_ifs = IndexedFaceSet(building_color(i));
                 std::println("minecraft");
                 add_building_columns(building_ifs, data, building);
+                building_ifs.write_to(out_building);
             }
-            else {
-                add_building_top(building_ifs, data, building);
-                add_building_wall(building_ifs, data, building);
+        } else {
+            IndexedFaceSet building_ifs = IndexedFaceSet(BUILDING_COLOR.data());
+            for (const auto& building : data.buildings) {
+                std::println("minecraft");
+                add_building_columns(building_ifs, data, building);
             }
             building_ifs.write_to(out_building);
         }
-    } else {
-        IndexedFaceSet building_ifs = IndexedFaceSet("0.96 0.47 0.38");
-        for (const auto& building : data.buildings) {
-            if (minecraft) {
-                std::println("minecraft");
-                add_building_columns(building_ifs, data, building);
-            }
-            else {
-                add_building_top(building_ifs, data, building);
-                add_building_wall(building_ifs, data, building);
-            }
+    } else if (colorful_buildings) {
+        for (const auto& [i, building]
+            : data.buildings | std::views::enumerate) {
+            IndexedFaceSet top_ifs = IndexedFaceSet(building_color(i));
+            IndexedFaceSet wall_ifs = IndexedFaceSet(building_color(i));
+            add_building_top(top_ifs, data, building);
+            add_building_wall(wall_ifs, data, building);
+            top_ifs.write_to(out_building);
+            wall_ifs.write_to(out_building);
         }
-        building_ifs.write_to(out_building);
+    } else {
+        std::string_view wall_color = emphasize_outline ? "1 1 1" : BUILDING_COLOR;
+        IndexedFaceSet top_ifs = IndexedFaceSet(BUILDING_COLOR.data());
+        IndexedFaceSet wall_ifs = IndexedFaceSet(wall_color.data());
+        for (const auto& building : data.buildings) {
+            add_building_top(top_ifs, data, building);
+            add_building_wall(wall_ifs, data, building);
+        }
+        top_ifs.write_to(out_building);
+        wall_ifs.write_to(out_building);
     }
 
     std::println("建物出力完了");
