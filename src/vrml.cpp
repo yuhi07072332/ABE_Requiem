@@ -88,6 +88,7 @@ Shape {{
         }}
     }}
     geometry IndexedFaceSet {{
+        solid FALSE
         coord Coordinate {{
             point [
 )";
