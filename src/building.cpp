@@ -39,7 +39,6 @@ constexpr std::array<Coord, 8> n8_dirs = {{
 
 // clang-format on
 
-constexpr double INNER_OUTLINE_HEIGHT_MIN = 4;
 
 void Building::append(Coord c) {
     coords.insert(c);
@@ -53,43 +52,103 @@ void Building::append(Coord c) {
 
 auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
 
-/// @brief 建物の内部でさらに輪郭を追加
-/// @details BFSで建物内部を探索し、4近傍の高さの差が一定値以上ならば輪郭とする
-static void scan_height_edges(Building& building, MapData& data) {
-    auto is_edge = [&](Coord c) {
-        double min_height = std::numeric_limits<double>::max();
-        for (Coord dc : n4_dirs) {
-            const Coord nc = c + dc;
-            min_height = std::min(min_height, data.at(nc));
-        }
-        assert(min_height != std::numeric_limits<double>::max());
+// ╔═════════════════════════════════════════════════════════╗
+// ║                        建物分割                         ║
+// ╚═════════════════════════════════════════════════════════╝
 
-        return data.at(c) - min_height >= INNER_OUTLINE_HEIGHT_MIN;
-    };
+/// @brief Building内部を複数のcomponentに分割
+///
+/// @details 接続条件: |4近傍の高さの差| >= CONNECT_HEIGHT_MIN
+static std::vector<std::set<Coord>> split_components(Building& building,
+                                                   MapData& data) {
+    constexpr double CONNECT_HEIGHT_MIN = 4;
 
-    std::set<Coord> visited;
-    std::queue<Coord> queue;
+    std::set<Coord> unvisited = building.coords;
+    std::vector<std::set<Coord>> components;
 
-    const Coord start = *building.coords.begin();
-    queue.push(start);
-    visited.insert(start);
+    while (!unvisited.empty()) {
+        std::set<Coord> component;
+        std::queue<Coord> queue;
 
-    while (!queue.empty()) {
-        Coord c = queue.front();
-        queue.pop();
+        const Coord start = *unvisited.begin();
+        unvisited.erase(start);
+        queue.push(start);
 
-        if (data.type_at(c) != Type::BuildingOutline && is_edge(c)) 
-            data.type_at(c) = Type::BuildingOutline;
+        while (!queue.empty()) {
+            const Coord c = queue.front();
+            queue.pop();
+            component.insert(c);
 
-        for (Coord dc : n4_dirs) {
-            const Coord nc = c + dc;
-            if (!visited.contains(nc) && building.coords.contains(nc)) {
+            for (Coord dc : n4_dirs) {
+                const Coord nc = c + dc;
+                if (!unvisited.contains(nc)) continue;
+                if (data.is_missing(c) || data.is_missing(nc)) continue;
+                if (std::abs(data.at(c) - data.at(nc))
+                    >= CONNECT_HEIGHT_MIN)
+                    continue;
+
+                unvisited.erase(nc);
                 queue.push(nc);
-                visited.insert(nc);
             }
         }
+
+        components.push_back(std::move(component));
+    }
+
+    return components;
+}
+
+/// @brief 輪郭を再検出する
+void scan_outlines(Building& building, MapData& data) {
+    for (Coord c : building.coords) {
+        if (data.type_at(c) == Type::BuildingOutline) continue;
+
+        bool is_outline = [&] {
+            for (Coord dc : n4_dirs) {
+                Coord nc = c + dc;
+                if (!building.coords.contains(nc)) continue;
+                if (data.type_at(nc) != Type::Building
+                    && data.type_at(nc) != Type::BuildingOutline)
+                    return true;
+            }
+            return false;
+        }();
+
+        if (is_outline) data.type_at(c) = Type::BuildingOutline;
+        else data.type_at(c) = Type::Building;
     }
 }
+
+/// @brief split_components()によって全ての建物の内部を分割する
+/// @returns 増加した建物数
+static int split_buildings(MapData& data) {
+    std::vector<Building> original = std::move(data.buildings);
+    data.buildings.clear();
+
+    auto split_building = [&data](Building& building) {
+        std::vector<Building> parts;
+        assert (!building.coords.empty());
+
+        for (const auto& component: split_components(building, data)) {
+            Building sub_building;
+            for (Coord c : component) sub_building.append(c);
+            scan_outlines(sub_building, data);
+            parts.push_back(std::move(sub_building));
+        }
+
+        return parts;
+    };
+
+    for (auto& building : original) {
+        data.buildings.append_range(split_building(building));
+    }
+
+    return data.buildings.size() - original.size();
+}
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                           MNT                           ║
+// ╚═════════════════════════════════════════════════════════╝
 
 struct TraceState {
     Coord current;
@@ -104,18 +163,18 @@ static std::optional<TraceState> trace_next(TraceState state,
                                             const std::set<Coord>& visited) {
     auto [current, backtrack] = state;
 
-    int b_dir = -1;
-    for (auto [i, dc] : n8_dirs | views::enumerate) {
-        if (dc + current == backtrack) {
-            b_dir = i;
-            break;
+    std::optional<int> b_dir = [&] -> std::optional<int> {
+        for (auto [i, dc] : n8_dirs | views::enumerate) {
+            if (dc + current == backtrack) {
+                return i;
+            }
         }
-    }
-
-    if (b_dir == -1) return std::nullopt;
+        return std::nullopt;
+    }();
+    if (!b_dir) return std::nullopt;
 
     for (int i : indices(0, n8_dirs.size())) {
-        int dir = (b_dir + i + 1) % 8;
+        int dir = (*b_dir + i + 1) % 8;
         Coord nc = current + n8_dirs.at(dir);
 
         if (!data.contains(nc) || data.type_at(nc) != Type::BuildingOutline)
@@ -124,8 +183,10 @@ static std::optional<TraceState> trace_next(TraceState state,
         if (visited.contains(nc)) continue;
 
         int prev_dir = (dir + 7) % 8;
-        return TraceState {.current = nc,
-                           .backtrack = current + n8_dirs.at(prev_dir)};
+        return TraceState {
+            .current = nc,
+            .backtrack = current + n8_dirs.at(prev_dir)
+        };
     }
 
     return std::nullopt;
@@ -197,8 +258,12 @@ static void trace_outlines(Building& building, MapData& data) {
     }
 }
 
+// ╔═════════════════════════════════════════════════════════╗
+// ║                        輪郭削減                         ║
+// ╚═════════════════════════════════════════════════════════╝
+
 /// @brief outline_pathに対して直線の簡略化を行う
-static void simplify_outline_old(
+static void remove_redundant_vertex(
     Building& building, std::vector<Coord>& outline_path) {
     if (outline_path.size() < 2) return;
 
@@ -274,7 +339,9 @@ static void rdp(Building& building,
 }
 
 /// @brief 輪郭のパスに対してRDPアルゴリズムで削減を行う
-[[maybe_unused]] static void simplify_outlines(MapData& data, Building& building, std::uint32_t epsilon) {
+[[maybe_unused]] static void simplify_outlines(MapData& data,
+                                               Building& building,
+                                               std::uint32_t epsilon) {
     for (auto& outline_path : building.outline_paths) {
         if (outline_path.size() < 3) continue;
 
@@ -301,17 +368,18 @@ static void rdp(Building& building,
 
 /// @brief 建物に対して輪郭追跡と輪郭削減を行う
 void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
-    std::println("輪郭検出...");
-    for (auto& building : data.buildings) scan_height_edges(building, data);
-    show_mapdata_types(data);
+    std::println("建物分割...");
+    int increased_num = split_buildings(data);
+    std::println("建物増加: {}", increased_num);
+
     std::println("輪郭追跡...");
     for (auto& building : data.buildings) trace_outlines(building, data);
-    show_mapdata_types(data);
+
     std::println("輪郭平滑化...");
     for (auto& building : data.buildings) {
         const std::size_t before = building.coords.size();
         for (auto& o : building.outline_paths)
-            simplify_outline_old(building, o);
+            remove_redundant_vertex(building, o);
         // simplify_outlines(data, building, level);
         const std::size_t after = building.coords.size();
         data.building_outline_coords -= before - after;

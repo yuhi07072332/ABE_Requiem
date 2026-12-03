@@ -31,12 +31,14 @@ struct Building {
     std::vector<std::vector<Coord>> outline_paths;
     bool has_inner = false;
 
+    // bouding box
     Coord top_left = {std::numeric_limits<int>::max(),
                       std::numeric_limits<int>::max()};
     Coord bottom_right = {0, 0};
 
     void append(Coord c);
 };
+
 
 /// 点の種類
 enum class Type : uint8_t {

@@ -16,7 +16,6 @@
 #include <third_party/CDT/CDT.hpp>
 
 #include "genk.hpp"
-#include "formatter.hpp"
 
 namespace views = std::views;
 
