@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <format>
 #include <limits>
-#include <map>
 #include <optional>
 #include <print>
 #include <ranges>
@@ -40,7 +39,6 @@ constexpr std::array<Coord, 8> n8_dirs = {{
 
 // clang-format on
 
-
 void Building::append(Coord c) {
     coords.insert(c);
     top_left.i = std::min(top_left.i, c.i);
@@ -56,24 +54,24 @@ bool Building::is_valid() {
     return has_inner && rows > 2 && cols > 2 && area >= 5;
 }
 
-// bool is_n4(Coord dir) { return dir.i == 0 || dir.j == 0; }
-
 auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
 
 // ╔═════════════════════════════════════════════════════════╗
 // ║                        建物分割                         ║
 // ╚═════════════════════════════════════════════════════════╝
 
-/// @brief `Building`内部を複数のcomponentに分割
+/// @brief `Building`の内部を複数のcomponentに分割
 ///
 /// @details 
 /// * 接続条件: |4近傍の高さの差| >= `CONNECT_HEIGHT_MIN`
-/// * componentが小さすぎる場合は
 static std::vector<std::set<Coord>> split_components(Building& building,
                                                    MapData& data) {
     constexpr double CONNECT_HEIGHT_MIN = 8;
 
-    std::set<Coord> unvisited = building.coords;
+    std::set<Coord> unvisited = building.coords
+        | views::filter([&](Coord c){ return data.type_at(c) == Type::Building; })
+        | std::ranges::to<std::set<Coord>>();
+
     std::vector<std::set<Coord>> components;
 
     auto bfs_component = [&](Coord start){
@@ -137,43 +135,26 @@ void scan_outlines(Building& building, MapData& data) {
     }
 }
 
-/// @brief `split_components()`によって全ての建物の内部を分割する
-/// @returns 増加した建物数
-static int split_buildings(MapData& data) {
-    std::vector<Building> original = std::move(data.buildings);
-    data.buildings.clear();
-    auto split_building = [&](Building& building) {
-        std::vector<Building> sub_buildings;
-        std::vector<Building> invalid_sub_buildings;
-        std::map<Coord, std::size_t> sub_building_ids;
-        assert (!building.coords.empty());
+/// @brief `split_components()`によって全ての建物の内部を分割し、sub_buildingsに追加する
+///
+/// @details
+/// 分割されたsub buildingがvalidじゃない場合、parentに存在したままになる
+static void split_building(Building& building, MapData& data) {
+    assert (!building.coords.empty());
 
-        for (const auto& component: split_components(building, data)) {
-            std::size_t id = sub_building_ids.size();
-            Building sub_building;
-            for (Coord c : component) {
-                sub_building.append(c);
-                sub_building_ids[c] = id;
-            }
-            scan_outlines(sub_building, data);
+    for (const auto& component: split_components(building, data)) {
+        Building sub_building;
 
-            if (sub_building.is_valid())
-                sub_buildings.push_back(std::move(sub_building));
-            else invalid_sub_buildings.push_back(std::move(sub_building));
+        for (Coord c : component) sub_building.append(c);
+        scan_outlines(sub_building, data);
+
+        if (sub_building.is_valid()) {
+            building.sub_buildings.push_back(std::move(sub_building));
+            for (Coord c : sub_building.coords) building.coords.erase(c);
+        } else {
+            for (Coord c : sub_building.coords) data.type_at(c) = Type::Building;
         }
-
-        for (const auto& sub_building : invalid_sub_buildings) {
-            
-        }
-
-        return sub_buildings;
-    };
-
-    for (auto& building : original) {
-        data.buildings.append_range(split_building(building));
     }
-
-    return data.buildings.size() - original.size();
 }
 
 // ╔═════════════════════════════════════════════════════════╗
@@ -398,9 +379,13 @@ static void rdp(Building& building,
 
 /// @brief 建物に対して輪郭追跡と輪郭削減を行う
 void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
-    std::println("建物分割...");
-    int increased_num = split_buildings(data);
-    std::println("建物増加: {}", increased_num);
+    int sub_building_count = 0;
+    std::print("建物分割...");
+    for (auto& building : data.buildings) {
+        split_building(building, data);
+        sub_building_count += building.sub_buildings.size();
+    }
+    std::println("   {}個のサブ建物を追加", sub_building_count);
 
     std::println("輪郭追跡...");
     for (auto& building : data.buildings) trace_outlines(building, data);

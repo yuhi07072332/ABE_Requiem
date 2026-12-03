@@ -239,7 +239,7 @@ static void add_building_wall(IndexedFaceSet& ifs,
     }
 }
 
-/// 1m四方の柱を並べ、外部に露出する面だけを追加する
+/// minecraft
 static void add_building_columns(IndexedFaceSet& ifs,
                                  const MapData& data,
                                  const Building& building) {
@@ -330,6 +330,133 @@ RGB hsv_to_rgb(double h, double s, double v) {
     return {rgb.r + m, rgb.g + m, rgb.b + m};
 }
 
+constexpr std::string_view BUILDING_COLOR = "0.96 0.47 0.38";
+
+/// @brief 建物ごとの色を生成する
+static std::string building_color(std::size_t index) {
+    constexpr double GOLDEN_ANGLE = 137.50776405003785;
+    constexpr double saturation = 0.65;
+    constexpr double value = 0.90;
+
+    const double hue = std::fmod(index * GOLDEN_ANGLE, 360.0);
+    const RGB rgb = hsv_to_rgb(hue, saturation, value);
+    return std::format("{:.4f} {:.4f} {:.4f}", rgb.r, rgb.g, rgb.b);
+}
+
+/// @brief Buildingと全てのsub-buildingの上面・壁面を追加する
+static void add_building_tree(IndexedFaceSet& top_ifs,
+                              IndexedFaceSet& wall_ifs,
+                              const MapData& data,
+                              const Building& building) {
+    if (!building.coords.empty()) {
+        add_building_top(top_ifs, data, building);
+        add_building_wall(wall_ifs, data, building);
+    }
+
+    for (const Building& sub_building : building.sub_buildings)
+        add_building_tree(top_ifs, wall_ifs, data, sub_building);
+}
+
+/// @brief Buildingと全てのsub-buildingをminecraft形式で追加する
+static void add_building_columns_tree(IndexedFaceSet& ifs,
+                                      const MapData& data,
+                                      const Building& building) {
+    if (!building.coords.empty())
+        add_building_columns(ifs, data, building);
+
+    for (const Building& sub_building : building.sub_buildings)
+        add_building_columns_tree(ifs, data, sub_building);
+}
+
+/// @brief 色分けしたBuildingとsub-buildingを通常形式で出力する
+static void write_colorful_building_tree(std::ostream& os,
+                                         const MapData& data,
+                                         const Building& building,
+                                         std::size_t& color_index) {
+    if (!building.coords.empty()) {
+        const std::string color = building_color(color_index++);
+        IndexedFaceSet top_ifs(color);
+        IndexedFaceSet wall_ifs(color);
+        add_building_top(top_ifs, data, building);
+        add_building_wall(wall_ifs, data, building);
+        top_ifs.write_to(os);
+        wall_ifs.write_to(os);
+    }
+
+    for (const Building& sub_building : building.sub_buildings)
+        write_colorful_building_tree(os, data, sub_building, color_index);
+}
+
+/// @brief 色分けしたBuildingとsub-buildingをminecraft形式で出力する
+static void write_colorful_building_columns_tree(
+    std::ostream& os,
+    const MapData& data,
+    const Building& building,
+    std::size_t& color_index) {
+    if (!building.coords.empty()) {
+        IndexedFaceSet building_ifs(building_color(color_index++));
+        add_building_columns(building_ifs, data, building);
+        building_ifs.write_to(os);
+    }
+
+    for (const Building& sub_building : building.sub_buildings)
+        write_colorful_building_columns_tree(
+            os, data, sub_building, color_index);
+}
+
+/// @brief 単色の通常形式で、全Buildingを出力する
+static void write_single_color_buildings(std::ostream& os,
+                                         const MapData& data,
+                                         bool emphasize_outline) {
+    const std::string_view wall_color =
+        emphasize_outline ? "1 1 1" : BUILDING_COLOR;
+    IndexedFaceSet top_ifs {std::string(BUILDING_COLOR)};
+    IndexedFaceSet wall_ifs {std::string(wall_color)};
+
+    for (const Building& building : data.buildings)
+        add_building_tree(top_ifs, wall_ifs, data, building);
+
+    top_ifs.write_to(os);
+    wall_ifs.write_to(os);
+}
+
+/// @brief 単色のminecraft形式で、全Buildingを出力する
+static void write_single_color_building_columns(std::ostream& os,
+                                                const MapData& data) {
+    IndexedFaceSet building_ifs {std::string(BUILDING_COLOR)};
+    for (const Building& building : data.buildings)
+        add_building_columns_tree(building_ifs, data, building);
+    building_ifs.write_to(os);
+}
+
+void write_buildings_to(std::ostream& os,
+                        const MapData& data,
+                        bool colorful_buildings,
+                        bool minecraft,
+                        bool emphasize_outline) {
+    std::print(os, VRML_HEADER);
+
+    if (minecraft) {
+        if (colorful_buildings) {
+            std::size_t color_index = 0;
+            for (const Building& building : data.buildings)
+                write_colorful_building_columns_tree(
+                    os, data, building, color_index);
+        } else {
+            write_single_color_building_columns(os, data);
+        }
+        return;
+    }
+
+    if (colorful_buildings) {
+        std::size_t color_index = 0;
+        for (const Building& building : data.buildings)
+            write_colorful_building_tree(os, data, building, color_index);
+        return;
+    }
+
+    write_single_color_buildings(os, data, emphasize_outline);
+}
 
 /// @brief 全てのVRML化を行う
 ///
@@ -338,7 +465,6 @@ RGB hsv_to_rgb(double h, double s, double v) {
 /// @param out_building 建物部分を出力するためのostream
 /// @param out_ground_filename out_groundに対応ファイル名
 /// @param out_building_filename out_buildingに対応ファイル名
-/// @param colorful_buildings 建物それぞれについて色分けするか
 void export_vrml(const MapData& data,
                 std::ostream& out,
                 std::ostream& out_ground,
@@ -348,22 +474,8 @@ void export_vrml(const MapData& data,
                 bool colorful_buildings,
                 bool minecraft,
                 bool emphasize_outline) {
-    auto building_color = [&](std::size_t index) -> std::string {
-        constexpr double GOLDEN_ANGLE = 137.50776405003785;
-
-        const double hue = std::fmod(index * GOLDEN_ANGLE, 360.0);
-
-        constexpr double saturation = 0.65;
-        constexpr double value = 0.90;
-
-        const RGB rgb = hsv_to_rgb(hue, saturation, value);
-
-        return std::format("{:.4f} {:.4f} {:.4f}",
-                           rgb.r, rgb.g, rgb.b);
-    };
 
     constexpr std::string_view GROUND_COLOR = "0.35 0.43 0.67";
-    constexpr std::string_view BUILDING_COLOR = "0.96 0.47 0.38";
 
     constexpr std::string_view MAIN_VRML = R"({}
 Inline {{
@@ -419,46 +531,7 @@ Inline {{
 
     std::println("地面出力完了");
 
-    std::print(out_building, VRML_HEADER);
-
-    if (minecraft) {
-        if (colorful_buildings) {
-            for (const auto& [i, building]
-                : data.buildings | std::views::enumerate) {
-                IndexedFaceSet building_ifs = IndexedFaceSet(building_color(i));
-                std::println("minecraft");
-                add_building_columns(building_ifs, data, building);
-                building_ifs.write_to(out_building);
-            }
-        } else {
-            IndexedFaceSet building_ifs = IndexedFaceSet(BUILDING_COLOR.data());
-            for (const auto& building : data.buildings) {
-                std::println("minecraft");
-                add_building_columns(building_ifs, data, building);
-            }
-            building_ifs.write_to(out_building);
-        }
-    } else if (colorful_buildings) {
-        for (const auto& [i, building]
-            : data.buildings | std::views::enumerate) {
-            IndexedFaceSet top_ifs = IndexedFaceSet(building_color(i));
-            IndexedFaceSet wall_ifs = IndexedFaceSet(building_color(i));
-            add_building_top(top_ifs, data, building);
-            add_building_wall(wall_ifs, data, building);
-            top_ifs.write_to(out_building);
-            wall_ifs.write_to(out_building);
-        }
-    } else {
-        std::string_view wall_color = emphasize_outline ? "1 1 1" : BUILDING_COLOR;
-        IndexedFaceSet top_ifs = IndexedFaceSet(BUILDING_COLOR.data());
-        IndexedFaceSet wall_ifs = IndexedFaceSet(wall_color.data());
-        for (const auto& building : data.buildings) {
-            add_building_top(top_ifs, data, building);
-            add_building_wall(wall_ifs, data, building);
-        }
-        top_ifs.write_to(out_building);
-        wall_ifs.write_to(out_building);
-    }
+    write_buildings_to(out_building, data, colorful_buildings, minecraft, emphasize_outline);
 
     std::println("建物出力完了");
 

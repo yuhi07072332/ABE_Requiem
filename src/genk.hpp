@@ -27,14 +27,16 @@ struct Coord {
 
 /// 建物
 struct Building {
-    std::set<Coord> coords;
-    std::vector<std::vector<Coord>> outline_paths;
+    std::set<Coord> coords = {};
+    std::vector<std::vector<Coord>> outline_paths = {};
     bool has_inner = false;
 
     // bouding box
     Coord top_left = {std::numeric_limits<int>::max(),
                       std::numeric_limits<int>::max()};
     Coord bottom_right = {0, 0};
+
+    std::vector<Building> sub_buildings = {};
 
     void append(Coord c);
     bool is_valid();
