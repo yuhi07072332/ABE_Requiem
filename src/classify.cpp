@@ -346,14 +346,6 @@ static void validate_buildings(std::vector<Building>& buildings, MapData& data) 
         }
     };
 
-    // 建物が妥当か否かを判定する
-    auto is_valid = [&](Building& building) -> bool {
-        const int rows = building.bottom_right.i - building.top_left.i + 1;
-        const int cols = building.bottom_right.j - building.top_left.j + 1;
-        const int area = building.coords.size();
-        return building.has_inner && rows > 2 && cols > 2 && area >= 10;
-    };
-
     for (Building& building : buildings) {
         for (Coord c : building.coords) {
             if (is_outline(c, building)) data.type_at(c) = Type::BuildingOutline;
@@ -361,7 +353,7 @@ static void validate_buildings(std::vector<Building>& buildings, MapData& data) 
 
         validate_outline(building);
 
-        if (!is_valid(building)) {
+        if (!building.is_valid()) {
             for (Coord c : building.coords) {
                 data.type_at(c) = Type::Other;
             }

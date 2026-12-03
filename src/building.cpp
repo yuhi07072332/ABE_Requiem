@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <map>
 #include <optional>
 #include <print>
 #include <ranges>
@@ -48,6 +49,13 @@ void Building::append(Coord c) {
     bottom_right.j = std::max(bottom_right.j, c.j);
 }
 
+bool Building::is_valid() {
+    const int rows = bottom_right.i - top_left.i + 1;
+    const int cols = bottom_right.j - top_left.j + 1;
+    const int area = coords.size();
+    return has_inner && rows > 2 && cols > 2 && area >= 5;
+}
+
 // bool is_n4(Coord dir) { return dir.i == 0 || dir.j == 0; }
 
 auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
@@ -56,21 +64,22 @@ auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
 // ║                        建物分割                         ║
 // ╚═════════════════════════════════════════════════════════╝
 
-/// @brief Building内部を複数のcomponentに分割
+/// @brief `Building`内部を複数のcomponentに分割
 ///
-/// @details 接続条件: |4近傍の高さの差| >= CONNECT_HEIGHT_MIN
+/// @details 
+/// * 接続条件: |4近傍の高さの差| >= `CONNECT_HEIGHT_MIN`
+/// * componentが小さすぎる場合は
 static std::vector<std::set<Coord>> split_components(Building& building,
                                                    MapData& data) {
-    constexpr double CONNECT_HEIGHT_MIN = 4;
+    constexpr double CONNECT_HEIGHT_MIN = 8;
 
     std::set<Coord> unvisited = building.coords;
     std::vector<std::set<Coord>> components;
 
-    while (!unvisited.empty()) {
+    auto bfs_component = [&](Coord start){
         std::set<Coord> component;
         std::queue<Coord> queue;
 
-        const Coord start = *unvisited.begin();
         unvisited.erase(start);
         queue.push(start);
 
@@ -92,13 +101,18 @@ static std::vector<std::set<Coord>> split_components(Building& building,
             }
         }
 
+        return component;
+    };
+
+    while (!unvisited.empty()) {
+        auto component = bfs_component(*unvisited.begin());
         components.push_back(std::move(component));
     }
 
     return components;
 }
 
-/// @brief 輪郭を再検出する
+/// @brief 輪郭を再検出し、`has_inner`を更新する
 void scan_outlines(Building& building, MapData& data) {
     for (Coord c : building.coords) {
         if (data.type_at(c) == Type::BuildingOutline) continue;
@@ -114,29 +128,45 @@ void scan_outlines(Building& building, MapData& data) {
             return false;
         }();
 
-        if (is_outline) data.type_at(c) = Type::BuildingOutline;
-        else data.type_at(c) = Type::Building;
+        if (is_outline) {
+            data.type_at(c) = Type::BuildingOutline;
+        } else {
+            data.type_at(c) = Type::Building;
+            building.has_inner = true;
+        }
     }
 }
 
-/// @brief split_components()によって全ての建物の内部を分割する
+/// @brief `split_components()`によって全ての建物の内部を分割する
 /// @returns 増加した建物数
 static int split_buildings(MapData& data) {
     std::vector<Building> original = std::move(data.buildings);
     data.buildings.clear();
-
-    auto split_building = [&data](Building& building) {
-        std::vector<Building> parts;
+    auto split_building = [&](Building& building) {
+        std::vector<Building> sub_buildings;
+        std::vector<Building> invalid_sub_buildings;
+        std::map<Coord, std::size_t> sub_building_ids;
         assert (!building.coords.empty());
 
         for (const auto& component: split_components(building, data)) {
+            std::size_t id = sub_building_ids.size();
             Building sub_building;
-            for (Coord c : component) sub_building.append(c);
+            for (Coord c : component) {
+                sub_building.append(c);
+                sub_building_ids[c] = id;
+            }
             scan_outlines(sub_building, data);
-            parts.push_back(std::move(sub_building));
+
+            if (sub_building.is_valid())
+                sub_buildings.push_back(std::move(sub_building));
+            else invalid_sub_buildings.push_back(std::move(sub_building));
         }
 
-        return parts;
+        for (const auto& sub_building : invalid_sub_buildings) {
+            
+        }
+
+        return sub_buildings;
     };
 
     for (auto& building : original) {

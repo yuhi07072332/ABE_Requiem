@@ -37,6 +37,7 @@ struct Building {
     Coord bottom_right = {0, 0};
 
     void append(Coord c);
+    bool is_valid();
 };
 
 
