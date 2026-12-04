@@ -16,9 +16,9 @@ struct Option {
     bool append = false;                            // 出力する際にファイルを上書きするのではなく追加する
     
     
-    double smooth_ground_threshold = 0.1;
+    double smooth_ground_threshold = 0.15;
     int smooth_ground_block = 64;
-    double smooth_building_threshold = 0.1;
+    double smooth_building_threshold = 0.15;
     int smooth_building_block = 16;
 
     std::uint32_t smooth_outline = 1;

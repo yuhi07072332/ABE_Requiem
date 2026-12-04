@@ -129,7 +129,13 @@ void dry_run(const Option& opt) {
 void show_buildings(const Option& opt) {
     MapData data = read_map(opt.input_files);
     classify_map(data);
-    show_mapdata_buildings(data);
+    visualize_buildings(data);
+}
+
+void show_building_tree(const Option& opt) {
+    MapData data = read_map(opt.input_files);
+    exec_all(data, opt);
+    visualize_building_tree(data);
 }
 
 void inspect(const Option& opt) {
@@ -228,6 +234,7 @@ int main(int argc, const char** argv) {
         add_command("dry-run", "すべてのアルゴリズム実行(VRML化はしない)", dry_run);
 
         add_command("show-buildings", "建物を色分けで図示", show_buildings);
+        add_command("show-building-tree", "建物木を色分けで図示", show_building_tree);
 
         add_command(
             "report-heights", "点群の高さの度数分布表を表示", report_heights);

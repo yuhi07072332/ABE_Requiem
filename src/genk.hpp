@@ -117,11 +117,14 @@ struct MapData {
 std::ostream& operator<<(std::ostream&, Coord);
 std::ostream& operator<<(std::ostream&, Point);
 
-void show_mapdata_types(const MapData& data);
-void show_mapdata_heights(const MapData& data);
-void show_mapdata_buildings(const MapData& data);
+void visualize_types(const MapData& data);
+void visualize_heights(const MapData& data);
+void visualize_buildings(const MapData& data);
+void visualize_building_tree(const MapData& data);
 std::map<int, int> calc_frequency(const std::vector<double>& heights,
                                   int width = 5);
+
+void log_warning(std::string_view message);
 
 /* ----- building ----- */
 

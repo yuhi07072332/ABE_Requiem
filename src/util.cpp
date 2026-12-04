@@ -7,6 +7,8 @@
 #include <utility>
 #include <map>
 
+#include <third_party/decoterm.hpp>
+
 #include "genk.hpp"
 
 std::ostream& operator<<(std::ostream& os, Coord c) {
@@ -37,7 +39,7 @@ std::map<int, int> calc_frequency(const std::vector<double>& heights,
 
 
 /// @brief visualizer.pyを実行してMapDataのtype行列を図示する
-void show_mapdata_types(const MapData& data) {
+void visualize_types(const MapData& data) {
     std::ofstream ofs{"mapdata_temp.dat"};
     std::println(ofs, "{} {}", data.rows, data.cols);
 
@@ -54,7 +56,7 @@ void show_mapdata_types(const MapData& data) {
 }
 
 /// @brief visualizer.pyを実行してMapDataの高さ行列を図示する
-void show_mapdata_heights(const MapData& data) {
+void visualize_heights(const MapData& data) {
     std::ofstream ofs{"mapdata_temp.dat"};
     std::println(ofs, "{} {}", data.rows, data.cols);
 
@@ -71,7 +73,7 @@ void show_mapdata_heights(const MapData& data) {
 }
 
 /// @brief visualizer.pyを実行して建物区分結果を図示する
-void show_mapdata_buildings(const MapData& data) {
+void visualize_buildings(const MapData& data) {
     std::vector<int> building_ids(data.rows * data.cols, 0);
 
     for (const auto& [id, building] : data.buildings | std::views::enumerate) {
@@ -95,3 +97,38 @@ void show_mapdata_buildings(const MapData& data) {
     std::filesystem::remove("./mapdata_temp.dat");
 }
 
+/// @brief 建物ツリーを深さ別の色相で図示する
+void visualize_building_tree(const MapData& data) {
+    std::vector<std::pair<std::size_t, std::size_t>> cells(data.rows * data.cols);
+
+    const auto fill = [&](const auto& self, const Building& building,
+                          std::size_t id, std::size_t depth) -> void {
+        for (Coord c : building.coords)
+            cells.at(c.i * data.cols + c.j) = {id, depth};
+        for (const Building& child : building.sub_buildings)
+            self(self, child, id, depth + 1);
+    };
+
+    for (const auto& [id, building] : data.buildings | std::views::enumerate)
+        fill(fill, building, id + 1, 0);
+
+    std::ofstream ofs{"mapdata_temp.dat"};
+    std::println(ofs, "{} {}", data.rows, data.cols);
+    for (int i = 0; i < data.rows; ++i) {
+        for (int j = 0; j < data.cols; ++j) {
+            const auto [id, depth] = cells.at(i * data.cols + j);
+            std::print(ofs, "{} {} ", id, depth);
+        }
+        std::print(ofs, "\n");
+    }
+    ofs.close();
+
+    std::system("python ./tools/visualizer.py building-tree ./mapdata_temp.dat");
+    std::filesystem::remove("./mapdata_temp.dat");
+}
+
+void log_warning(std::string_view message) {
+    std::println("{}: {}",
+                 "WARNING: " | deco::bold | deco::fg(deco::bright_yellow),
+                 message);
+}

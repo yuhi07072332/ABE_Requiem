@@ -206,8 +206,13 @@ static void add_building_top(IndexedFaceSet& ifs,
         }
     }
 
-    cdt.insertEdges(edges);
-    cdt.eraseOuterTrianglesAndHoles();
+    try {
+        cdt.insertEdges(edges);
+        cdt.eraseOuterTrianglesAndHoles();
+    } catch (const CDT::IntersectingConstraintsError& e) {
+        log_warning("輪郭が交差: 制約なしのドロネー三角形を実行する");
+        cdt.eraseSuperTriangle();
+    }
 
     const std::size_t offset = ifs.vertices.size();
 

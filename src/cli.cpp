@@ -76,7 +76,7 @@ static void print_help() {
 static void print_error(std::string_view msg) {
     std::println(stderr,
                  "{} {}\n",
-                 "エラー: " | deco::bold | deco::fg(deco::bright_red),
+                 "ERROR: " | deco::bold | deco::fg(deco::bright_red),
                  msg);
 }
 
@@ -114,7 +114,7 @@ Option parse_args(int argc, const char** argv) {
     parser.add_argument("--smooth-ground")
         .store_into(opt.smooth_ground_threshold)
         .metavar("<N>")
-        .help("地面の平滑化の強度を指定[デフォルト=0.1]");
+        .help("地面の平滑化の強度を指定[デフォルト=0.15]");
 
     parser.add_argument("--smooth-ground-block")
         .store_into(opt.smooth_ground_block)
@@ -124,7 +124,7 @@ Option parse_args(int argc, const char** argv) {
     parser.add_argument("--smooth-building")
         .store_into(opt.smooth_building_threshold)
         .metavar("<N>")
-        .help("建物上面の平滑化の強度を指定[デフォルト=0.1]");
+        .help("建物上面の平滑化の強度を指定[デフォルト=0.15]");
 
     parser.add_argument("--smooth-building-block")
         .store_into(opt.smooth_building_block)

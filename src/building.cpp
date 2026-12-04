@@ -51,7 +51,7 @@ bool Building::is_valid() {
     const int rows = bottom_right.i - top_left.i + 1;
     const int cols = bottom_right.j - top_left.j + 1;
     const int area = coords.size();
-    return has_inner && rows > 2 && cols > 2 && area >= 5;
+    return has_inner && rows > 2 && cols > 2 && area >= 10;
 }
 
 auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
@@ -60,23 +60,22 @@ auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
 // ║                        建物分割                         ║
 // ╚═════════════════════════════════════════════════════════╝
 
-/// @brief 最低標高から到達できる親Buildingの座標を探索する。
+/// @brief 最低標高の内部点から到達できる親Buildingの内部点を探索する
 /// @details 高さ差がしきい値以上の隣接点は子領域の開始点としてmarkedに
-/// 記録し、親領域の探索対象から除外する。
+/// 記録し、親領域の探索対象から除外する
 static std::set<Coord> find_parent_component(const Building& building,
                                              const MapData& data,
                                              std::set<Coord>& marked) {
     constexpr double CONNECT_HEIGHT_MIN = 4;
 
-    const auto lowest = std::ranges::min_element(
-        building.coords,
-        {},
-        [&](Coord c) {
-            return data.is_missing(c) ? std::numeric_limits<double>::max()
-                                      : data.at(c);
-        });
-    if (lowest == building.coords.end() || data.is_missing(*lowest))
-        return building.coords;
+    auto lowest = building.coords.end();
+    for (auto it = building.coords.begin(); it != building.coords.end(); ++it) {
+        if (data.type_at(*it) != Type::Building || data.is_missing(*it))
+            continue;
+        if (lowest == building.coords.end() || data.at(*it) < data.at(*lowest))
+            lowest = it;
+    }
+    if (lowest == building.coords.end()) return building.coords;
 
     std::set<Coord> parent_coords {*lowest};
     std::queue<Coord> queue;
@@ -88,7 +87,8 @@ static std::set<Coord> find_parent_component(const Building& building,
 
         for (Coord dc : n4_dirs) {
             const Coord nc = c + dc;
-            if (!building.coords.contains(nc) || parent_coords.contains(nc)
+            if (!building.coords.contains(nc)
+                || data.type_at(nc) != Type::Building || parent_coords.contains(nc)
                 || marked.contains(nc) || data.is_missing(nc))
                 continue;
 
@@ -105,25 +105,20 @@ static std::set<Coord> find_parent_component(const Building& building,
     return parent_coords;
 }
 
-/// @brief 親領域に含まれなかった座標を子Building候補へ分割する
-/// @details marked座標から優先してBFSを開始する。子候補の内部では高さ差で
-/// 切断せず、次の再帰呼び出しでさらに分割する。
+/// @brief 親領域に含まれなかった内部点を子Building候補へ分割する
 static std::vector<Building> make_sub_building_candidates(
     const Building& building,
+    const MapData& data,
     const std::set<Coord>& parent_coords,
     const std::set<Coord>& marked) {
     std::set<Coord> remaining;
     for (Coord c : building.coords) {
-        if (!parent_coords.contains(c)) remaining.insert(c);
+        if (data.type_at(c) == Type::Building && !parent_coords.contains(c))
+            remaining.insert(c);
     }
 
     std::vector<Building> candidates;
-    while (!remaining.empty()) {
-        const auto marked_start = std::ranges::find_if(
-            remaining, [&](Coord c) { return marked.contains(c); });
-        const Coord start = marked_start == remaining.end()
-                                ? *remaining.begin()
-                                : *marked_start;
+    const auto collect_candidate = [&](Coord start) {
         Building candidate;
         std::queue<Coord> queue;
         remaining.erase(start);
@@ -141,7 +136,12 @@ static std::vector<Building> make_sub_building_candidates(
             }
         }
         candidates.push_back(std::move(candidate));
+    };
+
+    for (Coord start : marked) {
+        if (remaining.contains(start)) collect_candidate(start);
     }
+    while (!remaining.empty()) collect_candidate(*remaining.begin());
 
     return candidates;
 }
@@ -193,9 +193,13 @@ static void split_building(Building& building, MapData& data) {
     const std::set<Coord> parent_coords =
         find_parent_component(building, data, marked);
     auto sub_buildings =
-        make_sub_building_candidates(building, parent_coords, marked);
+        make_sub_building_candidates(building, data, parent_coords, marked);
 
     for (Building& sub_building : sub_buildings) {
+        const int rows = sub_building.bottom_right.i - sub_building.top_left.i + 1;
+        const int cols = sub_building.bottom_right.j - sub_building.top_left.j + 1;
+        if (rows <= 2 || cols <= 2 || sub_building.coords.size() < 10) continue;
+
         scan_outlines(sub_building, data);
 
         if (sub_building.is_valid()) {
@@ -208,7 +212,6 @@ static void split_building(Building& building, MapData& data) {
         }
     }
 
-    update_bounding_box(building);
     scan_outlines(building, data);
 }
 
@@ -362,7 +365,7 @@ static void remove_redundant_vertex(
 }
 
 /// @brief Buildingと全てのsub-buildingの輪郭を削減する。
-static std::size_t simplify_outline_tree(Building& building) {
+[[maybe_unused]] static std::size_t simplify_outline_tree(Building& building) {
     const std::size_t before = building.coords.size();
     for (auto& outline : building.outline_paths)
         remove_redundant_vertex(building, outline);
@@ -432,9 +435,13 @@ static void rdp(Building& building,
 }
 
 /// @brief 輪郭のパスに対してRDPアルゴリズムで削減を行う
-[[maybe_unused]] static void simplify_outlines(MapData& data,
-                                               Building& building,
-                                               std::uint32_t epsilon) {
+static void simplify_outlines_rdp_tree(MapData& data,
+                                  Building& building,
+                                  std::uint32_t epsilon) {
+    for (auto& building : building.sub_buildings) {
+        simplify_outlines_rdp_tree(data, building, epsilon);
+    }
+
     for (auto& outline_path : building.outline_paths) {
         if (outline_path.size() < 3) continue;
 
@@ -455,15 +462,20 @@ static void rdp(Building& building,
         for (Coord c : outline_path) {
             if (building.coords.contains(c)) simplified_path.push_back(c);
         }
+        data.building_outline_coords -= outline_path.size() - simplified_path.size();
         outline_path = std::move(simplified_path);
     }
 }
 
 /// @brief 建物に対して輪郭追跡と輪郭削減を行う
-void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
+void process_buildings(MapData& data, std::uint32_t level) {
     int sub_building_count = 0;
     std::print("建物分割...");
     for (auto& building : data.buildings) {
+        if (!building.coords.empty()) {
+            update_bounding_box(building);
+            scan_outlines(building, data);
+        }
         split_building(building, data);
         sub_building_count += count_sub_buildings(building);
     }
@@ -475,8 +487,7 @@ void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
 
     std::println("輪郭平滑化...");
     for (auto& building : data.buildings)
-        data.building_outline_coords -= simplify_outline_tree(building);
-    // simplify_outlines(data, building, level);
+        simplify_outlines_rdp_tree(data, building, level);
 }
 
 // ──────────────────────────────── test ─────────────────────────────
