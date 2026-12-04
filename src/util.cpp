@@ -128,7 +128,7 @@ void visualize_building_tree(const MapData& data) {
 }
 
 void log_warning(std::string_view message) {
-    std::println("{}: {}",
+    std::println("{}{}",
                  "WARNING: " | deco::bold | deco::fg(deco::bright_yellow),
                  message);
 }
