@@ -66,7 +66,7 @@ auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
 static std::set<Coord> find_parent_component(const Building& building,
                                              const MapData& data,
                                              std::set<Coord>& marked) {
-    constexpr double CONNECT_HEIGHT_MIN = 8;
+    constexpr double CONNECT_HEIGHT_MIN = 4;
 
     const auto lowest = std::ranges::min_element(
         building.coords,

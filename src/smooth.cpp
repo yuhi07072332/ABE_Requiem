@@ -127,26 +127,38 @@ void smooth_ground(MapData& data, int max_block, double init_threshold) {
     //              -(erased * 100 / before) | deco::fg(deco::bright_yellow));
 }
 
+static void smooth_building_tree(const Building& building,
+                                 MapData& data,
+                                 int max_block,
+                                 double init_threshold,
+                                 int& erased) {
+    for (auto& sub_building : building.sub_buildings) {
+        smooth_building_tree(sub_building, data, max_block, init_threshold, erased);
+    }
+
+    for (int i = 1; i <= max_block; i *= 2) {
+        const int block_size = 2 * i;
+        const double threshold = init_threshold * i;
+        erased += downsample_flat_points(
+            data,
+            block_size,
+            threshold,
+            [&](Coord c){ 
+                return building.coords.contains(c) && data.type_at(c) == Type::Building;
+            },
+            building.top_left,
+            building.bottom_right
+        );
+    }
+}
+
 /// 建物の平滑化を行う
 void smooth_buildings(MapData& data, int max_block, double init_threshold) {
     int before = data.building_coords;
     int erased = 0;
 
     for (const auto& building : data.buildings) {
-        for (int i = 1; i <= max_block; i *= 2) {
-            const int block_size = 2 * i;
-            const double threshold = init_threshold * i;
-            erased += downsample_flat_points(
-                data,
-                block_size,
-                threshold,
-                [&](Coord c){ 
-                    return building.coords.contains(c) && data.type_at(c) == Type::Building;
-                },
-                building.top_left,
-                building.bottom_right
-            );
-        }
+        smooth_building_tree(building, data, max_block, init_threshold, erased);
     }
 
     int after = before - erased;
