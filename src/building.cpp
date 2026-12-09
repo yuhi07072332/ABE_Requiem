@@ -8,6 +8,7 @@
 #include <print>
 #include <ranges>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "genk.hpp"
@@ -261,6 +262,53 @@ void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
         // simplify_outlines(data, building, level);
         const std::size_t after = building.coords.size();
         data.building_outline_coords -= before - after;
+    }
+}
+
+/// @brief 各建物の全点に n * n のメディアンフィルターを適用する
+///
+/// @details 中央値は同じ建物に属する有効な点だけから求める。全ての
+/// 中央値を計算してから反映するため、ある点の更新結果が別の点の計算に
+/// 影響することはない。
+void median_filter_buildings(MapData& data, int n) {
+    if (n <= 0) return;
+    std::println("中央値フィルタ...");
+
+    const int before_center = n / 2;
+    const int after_center = n - before_center;
+
+    for (const Building& building : data.buildings) {
+        std::vector<std::pair<Coord, double>> filtered_heights;
+        filtered_heights.reserve(building.coords.size());
+
+        for (Coord center : building.coords) {
+            std::vector<double> heights;
+            heights.reserve(static_cast<std::size_t>(n) * n);
+
+            for (int i = center.i - before_center; i < center.i + after_center;
+                 ++i) {
+                for (int j = center.j - before_center;
+                     j < center.j + after_center;
+                     ++j) {
+                    const Coord nc {i, j};
+                    if (!data.contains(nc)
+                        || !building.coords.contains(nc)
+                        || data.is_missing(nc)) {
+                        continue;
+                    }
+                    heights.push_back(data.at(nc));
+                }
+            }
+
+            if (heights.empty()) continue;
+
+            const auto middle = heights.begin() + heights.size() / 2;
+            std::nth_element(heights.begin(), middle, heights.end());
+            filtered_heights.emplace_back(center, *middle);
+        }
+
+        for (const auto& [coord, height] : filtered_heights)
+            data.at(coord) = height;
     }
 }
 

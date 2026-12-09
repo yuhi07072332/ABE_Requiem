@@ -92,7 +92,7 @@ struct MapData {
     bool contains(Coord c) const { return contains(c.i, c.j); }
 
     /*_____ 座標系変換 _____*/
-    
+
     /// i行j列に対応するPointを取得
     Point point_at(int i, int j) const {
         return Point {
@@ -122,6 +122,7 @@ void log_warning(std::string_view message);
 /* ----- building ----- */
 
 void process_buildings(MapData& data, std::uint32_t level);
+void median_filter_buildings(MapData& data, int n);
 
 /* ----- missing ----- */
 
