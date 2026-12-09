@@ -23,6 +23,7 @@ void exec_all(MapData& data, const Option& opt) {
 
     std::println("{}", "建物処理..." | hl);
     process_buildings(data, opt.smooth_outline);
+    median_filter_buildings(data, opt.median_filter);
 
     const int ground_before = data.ground_coords;
     const int building_before = data.building_coords + data.building_outline_coords;

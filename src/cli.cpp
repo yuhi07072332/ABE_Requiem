@@ -135,6 +135,12 @@ Option parse_args(int argc, const char** argv) {
         .metavar("<N>")
         .help("建物輪郭削減の強度を指定[デフォルト=1]");
 
+    parser.add_argument("--median-filter")
+        .store_into(opt.median_filter)
+        .metavar("<N>")
+        .help("建物に対しN * Nの中央値フィルタを適用");
+
+
     parser.add_argument("--emphasize-outline")
         .flag()
         .help("建物輪郭を強調する")

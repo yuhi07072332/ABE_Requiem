@@ -20,6 +20,7 @@ struct Option {
     int smooth_ground_block = 64;
     double smooth_building_threshold = 0.15;
     int smooth_building_block = 16;
+    int median_filter = 0;
 
     std::uint32_t smooth_outline = 1;
     bool colorful_buildings = false;
