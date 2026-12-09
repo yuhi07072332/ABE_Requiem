@@ -116,7 +116,8 @@ void show_mapdata_types(const MapData& data);
 void show_mapdata_heights(const MapData& data);
 void show_mapdata_buildings(const MapData& data);
 std::map<int, int> calc_frequency(const std::vector<double>& heights,
-                                  int width = 5);
+                                   int width = 5);
+void log_warning(std::string_view message);
 
 /* ----- building ----- */
 
@@ -133,8 +134,6 @@ void smooth_ground(MapData& data, int max_block, double init_threshold);
 void smooth_buildings(MapData& data, int max_block, double init_threshold);
 
 /* ----- vrml ----- */
-
-inline constexpr std::string_view VRML_HEADER = "#VRML V2.0 utf8";
 
 void write_elevation_grid(std::ostream& os, const MapData& data);
 void export_vrml(const MapData& data,

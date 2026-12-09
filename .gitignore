@@ -7,3 +7,4 @@ map_data
 genk
 build/
 .vscode/
+/tools/__pycache__
