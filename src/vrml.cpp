@@ -16,7 +16,6 @@
 #include <third_party/CDT/CDT.hpp>
 
 #include "genk.hpp"
-#include "formatter.hpp"
 
 namespace views = std::views;
 
@@ -47,6 +46,7 @@ Shape {{
 }}
 )";
 
+    std::print(os, VRML_HEADER);
     std::print(os, FMT1, data.cols, data.rows);
 
     int count = 0;
@@ -427,14 +427,12 @@ Inline {{
             for (const auto& [i, building]
                 : data.buildings | std::views::enumerate) {
                 IndexedFaceSet building_ifs = IndexedFaceSet(building_color(i));
-                std::println("minecraft");
                 add_building_columns(building_ifs, data, building);
                 building_ifs.write_to(out_building);
             }
         } else {
             IndexedFaceSet building_ifs = IndexedFaceSet(BUILDING_COLOR.data());
             for (const auto& building : data.buildings) {
-                std::println("minecraft");
                 add_building_columns(building_ifs, data, building);
             }
             building_ifs.write_to(out_building);
