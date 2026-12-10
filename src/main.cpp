@@ -25,9 +25,15 @@ void exec_all(MapData& data, const Option& opt) {
     process_buildings(data, opt.smooth_outline);
     median_filter_buildings(data, opt.median_filter);
 
+    if (opt.other) {
+        std::println("{}", "Other処理..." | hl);
+        process_others(data);
+    }
+
     const int ground_before = data.ground_coords;
     const int building_before = data.building_coords + data.building_outline_coords;
-    const int before = ground_before + building_before;
+    const int other_before = data.other_coords;
+    const int before = ground_before + building_before + other_before;
 
     std::println("{}", "地面平滑化..." | hl);
     smooth_ground(data, opt.smooth_ground_block, opt.smooth_ground_threshold);
@@ -35,16 +41,25 @@ void exec_all(MapData& data, const Option& opt) {
     std::println("{}", "建物平滑化..." | hl);
     smooth_buildings(data, opt.smooth_building_block, opt.smooth_building_threshold);
 
+    if (opt.other) {
+        std::println("{}", "Other平滑化..." | hl);
+        smooth_others(data, opt.smooth_ground_block, opt.smooth_ground_threshold);
+    }
+
     const int ground_after = data.ground_coords;
     const int building_after = data.building_coords + data.building_outline_coords;
-    const int after = ground_after + building_after;
+    const int other_after = data.other_coords;
+    const int after = ground_after + building_after + other_after;
 
-    const double ground_percent = 
-        static_cast<double>(ground_before - ground_after) * 100 / ground_before;
-    const double building_percent = 
-        static_cast<double>(building_before - building_after) * 100 / building_before;
-    const double percent = 
-        static_cast<double>(before - after) * 100 / before;
+    const auto reduction_percent = [](int before, int after) {
+        if (before == 0) return 0.0;
+        return static_cast<double>(before - after) * 100 / before;
+    };
+    const double ground_percent = reduction_percent(ground_before, ground_after);
+    const double building_percent =
+        reduction_percent(building_before, building_after);
+    const double other_percent = reduction_percent(other_before, other_after);
+    const double percent = reduction_percent(before, after);
 
     std::println("\n┌{0:─^16} 削減結果 {0:─^16}┐\n", "");
 
@@ -58,6 +73,12 @@ void exec_all(MapData& data, const Option& opt) {
                  building_before,
                  building_after,
                  building_percent,
+                 hl,
+                 deco::reset);
+    std::println("  * その他: {0} -> {1} {3}削減率{2:5.2f}%{4}",
+                 other_before,
+                 other_after,
+                 other_percent,
                  hl,
                  deco::reset);
     std::println("  * 全体: {0} -> {1} {3}削減率{2:5.2f}%{4}",
@@ -112,6 +133,7 @@ void all(const Option& opt) {
                 out_building,
                 out_building_filename,
                 VrmlConfig {
+                    .other = opt.other,
                     .colorful_buildings = opt.colorful_buildings,
                     .emphasize_outline = opt.emphasize_outline,
                     .minecraft = opt.minecraft,

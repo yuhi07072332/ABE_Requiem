@@ -57,6 +57,7 @@ struct MapData {
     std::vector<double> grid;
     std::vector<Type> types;
     std::vector<Building> buildings;
+    std::vector<std::set<Coord>> others;
 
     int x, z; // 地図の左下の座標
 
@@ -124,6 +125,10 @@ void log_warning(std::string_view message);
 void process_buildings(MapData& data, std::uint32_t level);
 void median_filter_buildings(MapData& data, int n);
 
+/* ----- other ----- */
+
+void process_others(MapData& data);
+
 /* ----- missing ----- */
 
 /// 欠損点補完
@@ -133,10 +138,12 @@ void fill_missing(MapData& data);
 
 void smooth_ground(MapData& data, int max_block, double init_threshold);
 void smooth_buildings(MapData& data, int max_block, double init_threshold);
+void smooth_others(MapData& data, int max_block, double init_threshold);
 
 /* ----- vrml ----- */
 
 struct VrmlConfig {
+    bool other;
     bool colorful_buildings;
     bool emphasize_outline;
     bool minecraft;

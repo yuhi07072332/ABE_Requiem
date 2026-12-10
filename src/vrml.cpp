@@ -497,4 +497,8 @@ void export_vrml(const MapData& data,
     write_building_vrml(out_building, data, config);
 
     std::println("建物出力完了");
+
+    if (config.other) {
+
+    }
 }
