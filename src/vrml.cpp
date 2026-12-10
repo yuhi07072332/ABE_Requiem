@@ -1,17 +1,17 @@
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <cstddef>
+#include <format>
 #include <map>
+#include <numeric>
 #include <ostream>
+#include <print>
+#include <queue>
+#include <ranges>
 #include <set>
 #include <string_view>
-#include <print>
 #include <vector>
-#include <cstddef>
-#include <ranges>
-#include <array>
-#include <format>
-#include <numeric>
-#include <queue>
 
 #include <third_party/CDT/CDT.hpp>
 
@@ -19,15 +19,22 @@
 
 namespace views = std::views;
 
-inline constexpr std::string_view VRML_HEADER = "#VRML V2.0 utf8";
+constexpr std::string_view VRML_HEADER = "#VRML V2.0 utf8";
+constexpr std::string_view GROUND_COLOR = "0.35 0.35 0.42";
+constexpr std::string_view COLORFUL_GROUND_COLOR = "0.3 0.3 0.3";
+constexpr std::string_view BUILDING_COLOR = "0.24 0.47 0.90";
+constexpr std::string_view OUTLINE_COLOR = "1 1 1";
+constexpr std::string_view OTHER_COLOR = "1 1 0";
 
-/// 点群をElevationGridで出力
-void write_elevation_grid(std::ostream& os, const MapData& data) {
+static void write_elevation_grid(
+    std::ostream& os,
+    const MapData& data,
+    std::string_view diffuse_color = "0.812 0.664 0.988") {
     constexpr std::string_view FMT1 = R"(
 Shape {{
    appearance Appearance {{
        material Material {{
-           diffuseColor 0.812 0.664 0.988
+           diffuseColor {2}
        }}
    }}
    geometry ElevationGrid {{
@@ -46,14 +53,12 @@ Shape {{
 }}
 )";
 
-    std::print(os, VRML_HEADER);
-    std::print(os, FMT1, data.cols, data.rows);
+    std::print(os, FMT1, data.cols, data.rows, diffuse_color);
 
     int count = 0;
     for (int z = 0; z < data.rows; ++z) {
         for (int x = 0; x < data.cols; ++x) {
-            if (data.is_missing(z, x)) std::print(os, "100, ");
-            else std::print(os, "{}, ", data.at(z, x));
+            std::print(os, "{}, ", data.at(z, x));
             if (count++ == 50) {
                 count = 0;
                 std::println(os);
@@ -65,11 +70,7 @@ Shape {{
 }
 
 static Point v2d_to_Point(CDT::V2d<double> v, const MapData& data) {
-    return Point {
-        .x = v.x,
-        .y = data.at(v.y - data.z, v.x - data.x),
-        .z = v.y
-    };
+    return Point {.x = v.x, .y = data.at(v.y - data.z, v.x - data.x), .z = v.y};
 }
 
 struct IndexedFaceSet {
@@ -124,19 +125,20 @@ Shape {{
 
 /// 地面を追加
 static void add_ground(IndexedFaceSet& ifs,
-                                 const std::vector<Coord>& coords,
-                                 const MapData& data) {
+                       const std::vector<Coord>& coords,
+                       const MapData& data) {
     CDT::Triangulation<double> cdt;
 
-    auto valid_coords = coords
-        | views::filter([&](Coord c){ return !data.is_missing(c); });
+    auto valid_coords =
+        coords | views::filter([&](Coord c) { return !data.is_missing(c); });
 
     const std::size_t base = ifs.vertices.size();
 
-    cdt.insertVertices(valid_coords.begin(),
-                       valid_coords.end(),
-                       [&](Coord c){ return data.get_x(c); },
-                       [&](Coord c) { return data.get_z(c); });
+    cdt.insertVertices(
+        valid_coords.begin(),
+        valid_coords.end(),
+        [&](Coord c) { return data.get_x(c); },
+        [&](Coord c) { return data.get_z(c); });
     cdt.eraseSuperTriangle();
 
     for (CDT::V2d<double> v : cdt.vertices) {
@@ -144,11 +146,12 @@ static void add_ground(IndexedFaceSet& ifs,
     }
 
     std::map<std::pair<std::size_t, std::size_t>,
-             std::pair<std::size_t, std::size_t>> boundary;
+             std::pair<std::size_t, std::size_t>>
+        boundary;
     for (const auto& tri : cdt.triangles) {
-        const std::array<std::size_t, 3> vertices = {
-            tri.vertices[2] + base, tri.vertices[1] + base, tri.vertices[0] + base
-        };
+        const std::array<std::size_t, 3> vertices = {tri.vertices[2] + base,
+                                                     tri.vertices[1] + base,
+                                                     tri.vertices[0] + base};
         ifs.faces.append_range(vertices);
         ifs.faces.push_back(-1);
 
@@ -157,7 +160,7 @@ static void add_ground(IndexedFaceSet& ifs,
             const auto b = vertices[(i + 1) % vertices.size()];
             const auto key = std::minmax(a, b);
             if (boundary.contains(key)) boundary.erase(key);
-            else boundary.emplace(key, std::pair{a, b});
+            else boundary.emplace(key, std::pair {a, b});
         }
     }
 
@@ -168,10 +171,12 @@ static void add_ground(IndexedFaceSet& ifs,
         const auto bottom = ifs.vertices.size();
         ifs.vertices.push_back({pa.x, -30, pa.z});
         ifs.vertices.push_back({pb.x, -30, pb.z});
-        ifs.faces.append_range(std::array<int64_t, 5>{
-            static_cast<int64_t>(b), static_cast<int64_t>(a),
-            static_cast<int64_t>(bottom), static_cast<int64_t>(bottom + 1), -1
-        });
+        ifs.faces.append_range(
+            std::array<int64_t, 5> {static_cast<int64_t>(b),
+                                    static_cast<int64_t>(a),
+                                    static_cast<int64_t>(bottom),
+                                    static_cast<int64_t>(bottom + 1),
+                                    -1});
     }
 }
 
@@ -179,8 +184,9 @@ static void add_ground(IndexedFaceSet& ifs,
 static void add_building_top(IndexedFaceSet& ifs,
                              const MapData& data,
                              const Building& building) {
-    auto valid_coords = building.coords
-        | views::filter([&](Coord c){ return !data.is_missing(c); });
+    auto valid_coords = building.coords | views::filter([&](Coord c) {
+                            return !data.is_missing(c);
+                        });
 
     std::map<Coord, std::size_t> outline_indices;
     for (auto [i, c] : valid_coords | views::enumerate) {
@@ -189,20 +195,18 @@ static void add_building_top(IndexedFaceSet& ifs,
     }
 
     CDT::Triangulation<double> cdt;
-    cdt.insertVertices(valid_coords.begin(),
-                       valid_coords.end(),
-                       [&](Coord c){ return data.get_x(c); },
-                       [&](Coord c){ return data.get_z(c); });
+    cdt.insertVertices(
+        valid_coords.begin(),
+        valid_coords.end(),
+        [&](Coord c) { return data.get_x(c); },
+        [&](Coord c) { return data.get_z(c); });
 
     CDT::EdgeVec edges;
     for (const auto& path : building.outline_paths) {
         for (std::size_t n = path.size(), i = 0; i + 1 < n; ++i) {
             const Coord c1 = path[i];
             const Coord c2 = path[i + 1];
-            edges.emplace_back(
-                outline_indices.at(c1),
-                outline_indices.at(c2)
-            );
+            edges.emplace_back(outline_indices.at(c1), outline_indices.at(c2));
         }
     }
 
@@ -232,33 +236,20 @@ static void add_building_wall(IndexedFaceSet& ifs,
             const int base = ifs.vertices.size();
             const Point a = data.point_at(outline[i]);
             const Point b = data.point_at(outline[i + 1]);
-            ifs.vertices.append_range(std::array<Point, 4>{{
-                {a.x, -30, a.z}, a, b, {b.x, -30, b.z}
-            }});
-            ifs.faces.append_range(std::array{base, base + 1, base + 2, base + 3, -1});
+            ifs.vertices.append_range(std::array<Point, 4> {
+                {{a.x, -30, a.z}, a, b, {b.x, -30, b.z}}});
+            ifs.faces.append_range(
+                std::array {base, base + 1, base + 2, base + 3, -1});
         }
     }
 }
 
 /// 1m四方の柱を並べ、外部に露出する面だけを追加する
-static void add_building_columns(IndexedFaceSet& ifs,
-                                 const MapData& data,
-                                 const Building& building) {
-    std::set<Coord> coords = building.coords;
-    for (const auto& path : building.outline_paths) {
-        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
-            const Coord a = path[i];
-            const Coord delta = path[i + 1] - a;
-            const int steps = std::gcd(std::abs(delta.i), std::abs(delta.j));
-            for (int n = 1; n < steps; ++n) {
-                coords.insert({a.i + delta.i / steps * n,
-                               a.j + delta.j / steps * n});
-            }
-        }
-    }
-
-    constexpr std::array<Coord, 4> directions = {{{0, -1}, {1, 0},
-                                                   {0, 1}, {-1, 0}}};
+static void add_columns(IndexedFaceSet& ifs,
+                        const MapData& data,
+                        const std::set<Coord>& coords) {
+    constexpr std::array<Coord, 4> directions = {
+        {{0, -1}, {1, 0}, {0, 1}, {-1, 0}}};
     std::map<Coord, double> heights;
     std::queue<Coord> pending;
     for (Coord c : coords) {
@@ -268,13 +259,14 @@ static void add_building_columns(IndexedFaceSet& ifs,
         }
     }
 
-    // 平滑化で失われた高さを、同じ建物内の最も近い有効点から伝播する。
+    // 平滑化で失われた高さを、同じ領域内の最も近い有効点から伝播する。
     while (!pending.empty()) {
         const Coord c = pending.front();
         pending.pop();
         for (Coord direction : directions) {
             const Coord next = c + direction;
-            if (coords.contains(next) && heights.try_emplace(next, heights.at(c)).second)
+            if (coords.contains(next)
+                && heights.try_emplace(next, heights.at(c)).second)
                 pending.push(next);
         }
     }
@@ -289,22 +281,46 @@ static void add_building_columns(IndexedFaceSet& ifs,
                                            {x + 0.5, height, z - 0.5}}};
         const auto base = static_cast<int64_t>(ifs.vertices.size());
         ifs.vertices.append_range(top);
-        ifs.faces.append_range(std::array<int64_t, 5>{base, base + 1, base + 2, base + 3, -1});
+        ifs.faces.append_range(
+            std::array<int64_t, 5> {base, base + 1, base + 2, base + 3, -1});
 
         for (std::size_t side = 0; side < directions.size(); ++side) {
             const auto neighbor = heights.find(c + directions[side]);
-            const double lower = neighbor == heights.end() ? bottom : std::max(bottom, neighbor->second);
+            const double lower = neighbor == heights.end()
+                                     ? bottom
+                                     : std::max(bottom, neighbor->second);
             if (lower >= height) continue;
             const std::size_t next = (side + 1) % top.size();
             const auto wall = static_cast<int64_t>(ifs.vertices.size());
             ifs.vertices.push_back({top[side].x, lower, top[side].z});
             ifs.vertices.push_back({top[next].x, lower, top[next].z});
-            ifs.faces.append_range(std::array<int64_t, 5>{
-                base + static_cast<int64_t>(next), base + static_cast<int64_t>(side),
-                wall, wall + 1, -1
-            });
+            ifs.faces.append_range(
+                std::array<int64_t, 5> {base + static_cast<int64_t>(next),
+                                        base + static_cast<int64_t>(side),
+                                        wall,
+                                        wall + 1,
+                                        -1});
         }
     }
+}
+
+static void add_building_columns(IndexedFaceSet& ifs,
+                                 const MapData& data,
+                                 const Building& building) {
+    std::set<Coord> coords = building.coords;
+    for (const auto& path : building.outline_paths) {
+        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+            const Coord a = path[i];
+            const Coord delta = path[i + 1] - a;
+            const int steps = std::gcd(std::abs(delta.i), std::abs(delta.j));
+            for (int n = 1; n < steps; ++n) {
+                coords.insert(
+                    {a.i + delta.i / steps * n, a.j + delta.j / steps * n});
+            }
+        }
+    }
+
+    add_columns(ifs, data, coords);
 }
 
 struct RGB {
@@ -321,50 +337,53 @@ RGB hsv_to_rgb(double h, double s, double v) {
 
     RGB rgb;
 
-    if      (h < 60)  rgb = {c, x, 0};
+    if (h < 60) rgb = {c, x, 0};
     else if (h < 120) rgb = {x, c, 0};
     else if (h < 180) rgb = {0, c, x};
     else if (h < 240) rgb = {0, x, c};
     else if (h < 300) rgb = {x, 0, c};
-    else              rgb = {c, 0, x};
+    else rgb = {c, 0, x};
 
     return {rgb.r + m, rgb.g + m, rgb.b + m};
 }
 
 
-/// @brief 全てのVRML化を行う
-///
-/// @param out メインとなるwrlを出力するためのostream
-/// @param out_ground 地面部分を出力するためのostream
-/// @param out_building 建物部分を出力するためのostream
-/// @param out_ground_filename out_groundに対応ファイル名
-/// @param out_building_filename out_buildingに対応ファイル名
-/// @param colorful_buildings 建物それぞれについて色分けするか
-void export_vrml(const MapData& data,
-                std::ostream& out,
-                std::ostream& out_ground,
-                std::string_view out_ground_filename,
-                std::ostream& out_building,
-                std::string_view out_building_filename,
-                bool colorful_buildings,
-                bool minecraft,
-                bool emphasize_outline) {
-    auto building_color = [&](std::size_t index) -> std::string {
-        constexpr double GOLDEN_ANGLE = 137.50776405003785;
+static std::string building_color(std::size_t index) {
+    constexpr double GOLDEN_ANGLE = 137.50776405003785;
+    constexpr double saturation = 0.65;
+    constexpr double value = 0.90;
 
-        const double hue = std::fmod(index * GOLDEN_ANGLE, 360.0);
+    const double hue = std::fmod(index * GOLDEN_ANGLE, 360.0);
+    const RGB rgb = hsv_to_rgb(hue, saturation, value);
+    return std::format("{:.4f} {:.4f} {:.4f}", rgb.r, rgb.g, rgb.b);
+}
 
-        constexpr double saturation = 0.65;
-        constexpr double value = 0.90;
+static std::vector<Coord> collect_ground_coords(const MapData& data) {
+    const std::set<Coord> corners = {{
+        {0, 0},
+        {0, data.cols - 1},
+        {data.rows - 1, 0},
+        {data.rows - 1, data.cols - 1},
+    }};
 
-        const RGB rgb = hsv_to_rgb(hue, saturation, value);
+    std::vector<Coord> coords;
+    coords.reserve(data.rows * data.cols);
+    coords.insert(coords.end(), corners.begin(), corners.end());
 
-        return std::format("{:.4f} {:.4f} {:.4f}",
-                           rgb.r, rgb.g, rgb.b);
-    };
-    constexpr std::string_view GROUND_COLOR = "0.35 0.35 0.42";
-    constexpr std::string_view BUILDING_COLOR = "0.24 0.47 0.90";
+    for (int i = 0; i < data.rows; ++i) {
+        for (int j = 0; j < data.cols; ++j) {
+            const Coord coord {i, j};
+            if (corners.contains(coord) || data.is_missing(coord)) continue;
+            if (data.type_at(coord) == Type::Ground) coords.push_back(coord);
+        }
+    }
 
+    return coords;
+}
+
+static void write_main_vrml(std::ostream& out,
+                            std::string_view ground_filename,
+                            std::string_view building_filename) {
     constexpr std::string_view MAIN_VRML = R"({}
 Inline {{
     url "{}"
@@ -375,89 +394,160 @@ Inline {{
 }}
 )";
 
-    const std::set<Coord> corners = {{
-        {0, 0}, {0, data.cols - 1},
-        {data.rows - 1, 0}, {data.rows - 1, data.cols - 1}
-    }};
+    std::print(out, MAIN_VRML, VRML_HEADER, ground_filename, building_filename);
+}
 
+static void write_ground_vrml(std::ostream& out,
+                              const MapData& data,
+                              bool colorful_buildings) {
+    std::print(out, VRML_HEADER);
 
-    std::vector<Coord> ground_coords;
+    const std::string_view color =
+        colorful_buildings ? COLORFUL_GROUND_COLOR : GROUND_COLOR;
+    IndexedFaceSet ground_ifs {std::string(color)};
+    add_ground(ground_ifs, collect_ground_coords(data), data);
+    ground_ifs.write_to(out);
+}
 
-    for (Coord c : corners) ground_coords.push_back(c);
+static void write_colorful_building_surfaces(std::ostream& out,
+                                             const MapData& data) {
+    for (const auto& [i, building] : data.buildings | views::enumerate) {
+        const std::string color = building_color(i);
+        IndexedFaceSet top_ifs {color};
+        IndexedFaceSet wall_ifs {color};
+        add_building_top(top_ifs, data, building);
+        add_building_wall(wall_ifs, data, building);
+        top_ifs.write_to(out);
+        wall_ifs.write_to(out);
+    }
+}
 
-    for (int i = 0; i < data.rows; ++i) { 
-        for (int j = 0; j < data.cols; ++j) {
-            if (corners.contains(Coord {i, j})) {
-                continue;
-            }
-            if (data.is_missing(i, j)) continue;
-            switch (data.type_at(i, j)) {
-                case Type::Ground: ground_coords.emplace_back(i, j); break;
-                default: break;
-            }
+static void write_building_surfaces(std::ostream& out,
+                                    const MapData& data,
+                                    bool emphasize_outline) {
+    const std::string_view wall_color =
+        emphasize_outline ? OUTLINE_COLOR : BUILDING_COLOR;
+    IndexedFaceSet top_ifs {std::string(BUILDING_COLOR)};
+    IndexedFaceSet wall_ifs {std::string(wall_color)};
+    for (const auto& building : data.buildings) {
+        add_building_top(top_ifs, data, building);
+        add_building_wall(wall_ifs, data, building);
+    }
+    top_ifs.write_to(out);
+    wall_ifs.write_to(out);
+}
+
+static void write_building_columns(std::ostream& out,
+                                   const MapData& data,
+                                   bool colorful_buildings) {
+    if (colorful_buildings) {
+        for (const auto& [i, building] : data.buildings | views::enumerate) {
+            IndexedFaceSet building_ifs {building_color(i)};
+            add_building_columns(building_ifs, data, building);
+            building_ifs.write_to(out);
+        }
+        return;
+    }
+
+    IndexedFaceSet building_ifs {std::string(BUILDING_COLOR)};
+    for (const auto& building : data.buildings) {
+        add_building_columns(building_ifs, data, building);
+    }
+    building_ifs.write_to(out);
+}
+
+static void write_building_vrml(std::ostream& out,
+                                const MapData& data,
+                                const VrmlConfig& config) {
+    std::print(out, VRML_HEADER);
+
+    if (config.minecraft) {
+        write_building_columns(out, data, config.colorful_buildings);
+    } else if (config.colorful_buildings) {
+        write_colorful_building_surfaces(out, data);
+    } else {
+        write_building_surfaces(out, data, config.emphasize_outline);
+    }
+}
+
+/// 領域内で揃う1m格子を、それぞれ2枚の三角形として追加する。
+static void add_other_grid(IndexedFaceSet& ifs,
+                           const MapData& data,
+                           const std::set<Coord>& other) {
+    std::map<Coord, int64_t> indices;
+    for (Coord c : other) {
+        if (data.is_missing(c)) continue;
+
+        const auto index = static_cast<int64_t>(ifs.vertices.size());
+        indices.emplace(c, index);
+        ifs.vertices.push_back(data.point_at(c));
+    }
+
+    for (const auto& [top_left, top_left_index] : indices) {
+        const Coord top_right = top_left + Coord {0, 1};
+        const Coord bottom_left = top_left + Coord {1, 0};
+        const Coord bottom_right = top_left + Coord {1, 1};
+        if (!indices.contains(top_right) || !indices.contains(bottom_left)
+            || !indices.contains(bottom_right)) {
+            continue;
+        }
+
+        const int64_t top_right_index = indices.at(top_right);
+        const int64_t bottom_left_index = indices.at(bottom_left);
+        const int64_t bottom_right_index = indices.at(bottom_right);
+        ifs.faces.append_range(std::array<int64_t, 4> {
+            top_left_index, bottom_left_index, top_right_index, -1});
+        ifs.faces.append_range(std::array<int64_t, 4> {
+            top_right_index, bottom_left_index, bottom_right_index, -1});
+    }
+}
+
+static void write_other_vrml(std::ostream& out, const MapData& data) {
+    constexpr std::size_t GRID_MESH_MIN_SIZE = 5;
+
+    IndexedFaceSet other_ifs {std::string(OTHER_COLOR)};
+    for (const auto& other : data.others) {
+        if (other.size() >= GRID_MESH_MIN_SIZE) {
+            add_other_grid(other_ifs, data, other);
+        } else {
+            add_columns(other_ifs, data, other);
         }
     }
 
-    std::print(out,
-               MAIN_VRML,
-               VRML_HEADER,
-               out_ground_filename,
-               out_building_filename);
-    
-    std::print(out_ground, VRML_HEADER);
-    std::string ground_diffuse_color;
-    if (colorful_buildings) {
-        ground_diffuse_color = "0.3 0.3 0.3";
-    } else {
-        ground_diffuse_color = GROUND_COLOR;
-    }
+    if (!other_ifs.vertices.empty()) other_ifs.write_to(out);
+}
 
-    IndexedFaceSet ground_ifs = IndexedFaceSet(std::move(ground_diffuse_color));
-    add_ground(ground_ifs, ground_coords, data);
+/// @breif 点群をElevationGridで出力
+void export_points(const MapData& data, std::ostream& out) {
+    std::println(out, VRML_HEADER);
+    write_elevation_grid(out, data);
+}
 
-    ground_ifs.write_to(out_ground);
+/// @brief 全てのVRML化を行う
+///
+/// @param out メインとなるwrlを出力するためのostream
+/// @param out_ground 地面部分を出力するためのostream
+/// @param out_building 建物部分を出力するためのostream
+/// @param out_ground_filename out_groundに対応ファイル名
+/// @param out_building_filename out_buildingに対応ファイル名
+void export_vrml(const MapData& data,
+                 std::ostream& out,
+                 std::ostream& out_ground,
+                 std::string_view out_ground_filename,
+                 std::ostream& out_building,
+                 std::string_view out_building_filename,
+                 const VrmlConfig& config) {
+    write_main_vrml(out, out_ground_filename, out_building_filename);
+    write_ground_vrml(out_ground, data, config.colorful_buildings);
 
     std::println("地面出力完了");
 
-    std::print(out_building, VRML_HEADER);
-
-    if (minecraft) {
-        if (colorful_buildings) {
-            for (const auto& [i, building]
-                : data.buildings | std::views::enumerate) {
-                IndexedFaceSet building_ifs = IndexedFaceSet(building_color(i));
-                add_building_columns(building_ifs, data, building);
-                building_ifs.write_to(out_building);
-            }
-        } else {
-            IndexedFaceSet building_ifs = IndexedFaceSet(BUILDING_COLOR.data());
-            for (const auto& building : data.buildings) {
-                add_building_columns(building_ifs, data, building);
-            }
-            building_ifs.write_to(out_building);
-        }
-    } else if (colorful_buildings) {
-        for (const auto& [i, building]
-            : data.buildings | std::views::enumerate) {
-            IndexedFaceSet top_ifs = IndexedFaceSet(building_color(i));
-            IndexedFaceSet wall_ifs = IndexedFaceSet(building_color(i));
-            add_building_top(top_ifs, data, building);
-            add_building_wall(wall_ifs, data, building);
-            top_ifs.write_to(out_building);
-            wall_ifs.write_to(out_building);
-        }
-    } else {
-        std::string_view wall_color = emphasize_outline ? "1 1 1" : BUILDING_COLOR;
-        IndexedFaceSet top_ifs = IndexedFaceSet(BUILDING_COLOR.data());
-        IndexedFaceSet wall_ifs = IndexedFaceSet(wall_color.data());
-        for (const auto& building : data.buildings) {
-            add_building_top(top_ifs, data, building);
-            add_building_wall(wall_ifs, data, building);
-        }
-        top_ifs.write_to(out_building);
-        wall_ifs.write_to(out_building);
-    }
+    write_building_vrml(out_building, data, config);
 
     std::println("建物出力完了");
 
+    if (config.other) {
+        write_other_vrml(out_building, data);
+        std::println("Other出力完了");
+    }
 }

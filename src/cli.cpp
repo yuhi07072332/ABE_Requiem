@@ -110,6 +110,11 @@ Option parse_args(int argc, const char** argv) {
             }
         });
 
+    parser.add_argument("--other")
+        .flag()
+        .store_into(opt.other)
+        .help("Otherを処理し出力");
+
     parser.add_argument("--smooth-ground")
         .store_into(opt.smooth_ground_threshold)
         .metavar("<N>")

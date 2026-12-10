@@ -15,6 +15,7 @@ struct Option {
     std::filesystem::path output_file;              // 出力ファイル
     bool append = false;                            // 出力する際にファイルを上書きするのではなく追加する
     
+    bool other = false;
     
     double smooth_ground_threshold = 0.15;
     int smooth_ground_block = 64;
