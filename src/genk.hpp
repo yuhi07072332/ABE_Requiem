@@ -138,7 +138,6 @@ void fill_missing(MapData& data);
 
 void smooth_ground(MapData& data, int max_block, double init_threshold);
 void smooth_buildings(MapData& data, int max_block, double init_threshold);
-void smooth_others(MapData& data, int max_block, double init_threshold);
 
 /* ----- vrml ----- */
 

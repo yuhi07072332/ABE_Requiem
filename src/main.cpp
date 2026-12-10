@@ -41,11 +41,6 @@ void exec_all(MapData& data, const Option& opt) {
     std::println("{}", "建物平滑化..." | hl);
     smooth_buildings(data, opt.smooth_building_block, opt.smooth_building_threshold);
 
-    if (opt.other) {
-        std::println("{}", "Other平滑化..." | hl);
-        smooth_others(data, opt.smooth_ground_block, opt.smooth_ground_threshold);
-    }
-
     const int ground_after = data.ground_coords;
     const int building_after = data.building_coords + data.building_outline_coords;
     const int other_after = data.other_coords;

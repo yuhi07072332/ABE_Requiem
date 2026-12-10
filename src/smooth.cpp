@@ -148,37 +148,3 @@ void smooth_buildings(MapData& data, int max_block, double init_threshold) {
 
     data.building_coords = after;
 }
-
-/// Otherの平滑化を行う
-void smooth_others(MapData& data, int max_block, double init_threshold) {
-    int erased = 0;
-
-    for (const auto& other : data.others) {
-        if (other.empty()) continue;
-
-        Coord top_left = *other.begin();
-        Coord bottom_right = top_left;
-        for (Coord c : other) {
-            top_left.i = std::min(top_left.i, c.i);
-            top_left.j = std::min(top_left.j, c.j);
-            bottom_right.i = std::max(bottom_right.i, c.i);
-            bottom_right.j = std::max(bottom_right.j, c.j);
-        }
-
-        for (int i = 1; i <= max_block; i *= 2) {
-            const int block_size = 2 * i;
-            const double threshold = init_threshold * i;
-            erased += downsample_flat_points(
-                data,
-                block_size,
-                threshold,
-                [&](Coord c) {
-                    return other.contains(c) && data.type_at(c) == Type::Other;
-                },
-                top_left,
-                bottom_right);
-        }
-    }
-
-    data.other_coords -= erased;
-}

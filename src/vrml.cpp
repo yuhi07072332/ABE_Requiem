@@ -19,13 +19,17 @@
 
 namespace views = std::views;
 
-inline constexpr std::string_view VRML_HEADER = "#VRML V2.0 utf8";
+constexpr std::string_view VRML_HEADER = "#VRML V2.0 utf8";
+constexpr std::string_view GROUND_COLOR = "0.35 0.35 0.42";
+constexpr std::string_view COLORFUL_GROUND_COLOR = "0.3 0.3 0.3";
+constexpr std::string_view BUILDING_COLOR = "0.24 0.47 0.90";
+constexpr std::string_view OUTLINE_COLOR = "1 1 1";
+constexpr std::string_view OTHER_COLOR = "1 1 0";
 
 static void write_elevation_grid(
     std::ostream& os,
     const MapData& data,
-    std::string_view diffuse_color = "0.812 0.664 0.988"
-) {
+    std::string_view diffuse_color = "0.812 0.664 0.988") {
     constexpr std::string_view FMT1 = R"(
 Shape {{
    appearance Appearance {{
@@ -241,22 +245,9 @@ static void add_building_wall(IndexedFaceSet& ifs,
 }
 
 /// 1m四方の柱を並べ、外部に露出する面だけを追加する
-static void add_building_columns(IndexedFaceSet& ifs,
-                                 const MapData& data,
-                                 const Building& building) {
-    std::set<Coord> coords = building.coords;
-    for (const auto& path : building.outline_paths) {
-        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
-            const Coord a = path[i];
-            const Coord delta = path[i + 1] - a;
-            const int steps = std::gcd(std::abs(delta.i), std::abs(delta.j));
-            for (int n = 1; n < steps; ++n) {
-                coords.insert(
-                    {a.i + delta.i / steps * n, a.j + delta.j / steps * n});
-            }
-        }
-    }
-
+static void add_columns(IndexedFaceSet& ifs,
+                        const MapData& data,
+                        const std::set<Coord>& coords) {
     constexpr std::array<Coord, 4> directions = {
         {{0, -1}, {1, 0}, {0, 1}, {-1, 0}}};
     std::map<Coord, double> heights;
@@ -268,7 +259,7 @@ static void add_building_columns(IndexedFaceSet& ifs,
         }
     }
 
-    // 平滑化で失われた高さを、同じ建物内の最も近い有効点から伝播する。
+    // 平滑化で失われた高さを、同じ領域内の最も近い有効点から伝播する。
     while (!pending.empty()) {
         const Coord c = pending.front();
         pending.pop();
@@ -313,6 +304,25 @@ static void add_building_columns(IndexedFaceSet& ifs,
     }
 }
 
+static void add_building_columns(IndexedFaceSet& ifs,
+                                 const MapData& data,
+                                 const Building& building) {
+    std::set<Coord> coords = building.coords;
+    for (const auto& path : building.outline_paths) {
+        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+            const Coord a = path[i];
+            const Coord delta = path[i + 1] - a;
+            const int steps = std::gcd(std::abs(delta.i), std::abs(delta.j));
+            for (int n = 1; n < steps; ++n) {
+                coords.insert(
+                    {a.i + delta.i / steps * n, a.j + delta.j / steps * n});
+            }
+        }
+    }
+
+    add_columns(ifs, data, coords);
+}
+
 struct RGB {
     double r, g, b;
 };
@@ -337,10 +347,6 @@ RGB hsv_to_rgb(double h, double s, double v) {
     return {rgb.r + m, rgb.g + m, rgb.b + m};
 }
 
-constexpr std::string_view GROUND_COLOR = "0.35 0.35 0.42";
-constexpr std::string_view COLORFUL_GROUND_COLOR = "0.3 0.3 0.3";
-constexpr std::string_view BUILDING_COLOR = "0.24 0.47 0.90";
-constexpr std::string_view OUTLINE_COLOR = "1 1 1";
 
 static std::string building_color(std::size_t index) {
     constexpr double GOLDEN_ANGLE = 137.50776405003785;
@@ -464,8 +470,51 @@ static void write_building_vrml(std::ostream& out,
     }
 }
 
-static void write_other_vrml(std::ostream& out, const MapData& data) {
+/// 領域内で揃う1m格子を、それぞれ2枚の三角形として追加する。
+static void add_other_grid(IndexedFaceSet& ifs,
+                           const MapData& data,
+                           const std::set<Coord>& other) {
+    std::map<Coord, int64_t> indices;
+    for (Coord c : other) {
+        if (data.is_missing(c)) continue;
 
+        const auto index = static_cast<int64_t>(ifs.vertices.size());
+        indices.emplace(c, index);
+        ifs.vertices.push_back(data.point_at(c));
+    }
+
+    for (const auto& [top_left, top_left_index] : indices) {
+        const Coord top_right = top_left + Coord {0, 1};
+        const Coord bottom_left = top_left + Coord {1, 0};
+        const Coord bottom_right = top_left + Coord {1, 1};
+        if (!indices.contains(top_right) || !indices.contains(bottom_left)
+            || !indices.contains(bottom_right)) {
+            continue;
+        }
+
+        const int64_t top_right_index = indices.at(top_right);
+        const int64_t bottom_left_index = indices.at(bottom_left);
+        const int64_t bottom_right_index = indices.at(bottom_right);
+        ifs.faces.append_range(std::array<int64_t, 4> {
+            top_left_index, bottom_left_index, top_right_index, -1});
+        ifs.faces.append_range(std::array<int64_t, 4> {
+            top_right_index, bottom_left_index, bottom_right_index, -1});
+    }
+}
+
+static void write_other_vrml(std::ostream& out, const MapData& data) {
+    constexpr std::size_t GRID_MESH_MIN_SIZE = 5;
+
+    IndexedFaceSet other_ifs {std::string(OTHER_COLOR)};
+    for (const auto& other : data.others) {
+        if (other.size() >= GRID_MESH_MIN_SIZE) {
+            add_other_grid(other_ifs, data, other);
+        } else {
+            add_columns(other_ifs, data, other);
+        }
+    }
+
+    if (!other_ifs.vertices.empty()) other_ifs.write_to(out);
 }
 
 /// @breif 点群をElevationGridで出力
@@ -473,7 +522,6 @@ void export_points(const MapData& data, std::ostream& out) {
     std::println(out, VRML_HEADER);
     write_elevation_grid(out, data);
 }
-
 
 /// @brief 全てのVRML化を行う
 ///
@@ -499,6 +547,7 @@ void export_vrml(const MapData& data,
     std::println("建物出力完了");
 
     if (config.other) {
-
+        write_other_vrml(out_building, data);
+        std::println("Other出力完了");
     }
 }
