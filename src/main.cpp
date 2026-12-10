@@ -111,9 +111,11 @@ void all(const Option& opt) {
                 out_ground_filename,
                 out_building,
                 out_building_filename,
-                opt.colorful_buildings,
-                opt.minecraft,
-                opt.emphasize_outline);
+                VrmlConfig {
+                    .colorful_buildings = opt.colorful_buildings,
+                    .emphasize_outline = opt.emphasize_outline,
+                    .minecraft = opt.minecraft,
+                });
 
     std::println("{} {}, {}, {}に出力しました",
                  "完了" | deco::fg(deco::bright_green) | deco::bold,

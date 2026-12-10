@@ -136,6 +136,12 @@ void smooth_buildings(MapData& data, int max_block, double init_threshold);
 
 /* ----- vrml ----- */
 
+struct VrmlConfig {
+    bool colorful_buildings;
+    bool emphasize_outline;
+    bool minecraft;
+};
+
 void write_elevation_grid(std::ostream& os, const MapData& data);
 void export_vrml(const MapData& data,
                 std::ostream& out,
@@ -143,9 +149,7 @@ void export_vrml(const MapData& data,
                 std::string_view out_ground_filename,
                 std::ostream& out_building,
                 std::string_view out_building_filename,
-                bool colorful_buildings,
-                bool minecraft,
-                bool emphasize_outline);
+                const VrmlConfig& config);
 
 /* ----- input ----- */
 
