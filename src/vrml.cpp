@@ -362,9 +362,8 @@ void export_vrml(const MapData& data,
         return std::format("{:.4f} {:.4f} {:.4f}",
                            rgb.r, rgb.g, rgb.b);
     };
-
-    constexpr std::string_view GROUND_COLOR = "0.35 0.43 0.67";
-    constexpr std::string_view BUILDING_COLOR = "0.96 0.47 0.38";
+    constexpr std::string_view GROUND_COLOR = "0.35 0.35 0.42";
+    constexpr std::string_view BUILDING_COLOR = "0.24 0.47 0.90";
 
     constexpr std::string_view MAIN_VRML = R"({}
 Inline {{
