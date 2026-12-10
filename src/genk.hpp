@@ -142,14 +142,14 @@ struct VrmlConfig {
     bool minecraft;
 };
 
-void write_elevation_grid(std::ostream& os, const MapData& data);
+void export_points(const MapData& data, std::ostream& os);
 void export_vrml(const MapData& data,
-                std::ostream& out,
-                std::ostream& out_ground,
-                std::string_view out_ground_filename,
-                std::ostream& out_building,
-                std::string_view out_building_filename,
-                const VrmlConfig& config);
+                 std::ostream& out,
+                 std::ostream& out_ground,
+                 std::string_view out_ground_filename,
+                 std::ostream& out_building,
+                 std::string_view out_building_filename,
+                 const VrmlConfig& config);
 
 /* ----- input ----- */
 

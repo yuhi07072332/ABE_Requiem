@@ -21,13 +21,16 @@ namespace views = std::views;
 
 inline constexpr std::string_view VRML_HEADER = "#VRML V2.0 utf8";
 
-/// 点群をElevationGridで出力
-void write_elevation_grid(std::ostream& os, const MapData& data) {
+static void write_elevation_grid(
+    std::ostream& os,
+    const MapData& data,
+    std::string_view diffuse_color = "0.812 0.664 0.988"
+) {
     constexpr std::string_view FMT1 = R"(
 Shape {{
    appearance Appearance {{
        material Material {{
-           diffuseColor 0.812 0.664 0.988
+           diffuseColor {2}
        }}
    }}
    geometry ElevationGrid {{
@@ -46,14 +49,12 @@ Shape {{
 }}
 )";
 
-    std::print(os, VRML_HEADER);
-    std::print(os, FMT1, data.cols, data.rows);
+    std::print(os, FMT1, data.cols, data.rows, diffuse_color);
 
     int count = 0;
     for (int z = 0; z < data.rows; ++z) {
         for (int x = 0; x < data.cols; ++x) {
-            if (data.is_missing(z, x)) std::print(os, "100, ");
-            else std::print(os, "{}, ", data.at(z, x));
+            std::print(os, "{}, ", data.at(z, x));
             if (count++ == 50) {
                 count = 0;
                 std::println(os);
@@ -462,6 +463,17 @@ static void write_building_vrml(std::ostream& out,
         write_building_surfaces(out, data, config.emphasize_outline);
     }
 }
+
+static void write_other_vrml(std::ostream& out, const MapData& data) {
+
+}
+
+/// @breif 点群をElevationGridで出力
+void export_points(const MapData& data, std::ostream& out) {
+    std::println(out, VRML_HEADER);
+    write_elevation_grid(out, data);
+}
+
 
 /// @brief 全てのVRML化を行う
 ///

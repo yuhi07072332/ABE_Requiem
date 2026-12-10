@@ -88,7 +88,7 @@ void report_heights(const Option& opt) {
 void gen_points(const Option& opt) {
     MapData data = read_map(opt.input_files);
     std::ofstream ofs = opt.open_output_file();
-    write_elevation_grid(ofs, data);
+    export_points(data, ofs);
     std::println("{} に出力しました",
                  opt.output_file.filename().string() | deco::fg(deco::bright_yellow));
 }
