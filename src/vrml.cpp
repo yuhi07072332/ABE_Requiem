@@ -398,7 +398,9 @@ Inline {{
                VRML_HEADER,
                out_ground_filename,
                out_building_filename);
-    
+               
+    export_casts(out, data);
+
     std::print(out_ground, VRML_HEADER);
     std::string ground_diffuse_color;
     if (colorful_buildings) {

@@ -146,6 +146,10 @@ void export_vrml(const MapData& data,
                 bool colorful_buildings,
                 bool minecraft);
 
+/* ----- cast ----- */
+
+void export_casts(std::ostream& out, const MapData& data);
+
 /* ----- input ----- */
 
 MapData read_map(const std::vector<std::string>& files);
