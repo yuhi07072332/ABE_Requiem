@@ -157,6 +157,10 @@ void export_vrml(const MapData& data,
                  std::string_view out_building_filename,
                  const VrmlConfig& config);
 
+/* ----- cast ----- */
+
+void export_casts(std::ostream& out, const MapData& data);
+
 /* ----- input ----- */
 
 MapData read_map(const std::vector<std::string>& files);
