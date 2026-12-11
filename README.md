@@ -81,4 +81,14 @@ genkのGUIラッパー
 - `src/`下の全ての`.cpp`ファイルは自動的にコンパイルの対象となるので、テストなどの用途で
 臨時的なcppファイルを作成したい場合は`src/`下に置かないでください
 
+## License
 
+The source code of this project is licensed under
+the MIT License.
+
+The OpenStreetMap data contained in `data/buildings.csv`
+is licensed separately under the Open Database
+License (ODbL) v1.0.
+
+© OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
