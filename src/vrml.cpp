@@ -1,15 +1,23 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <ostream>
 #include <print>
 #include <queue>
 #include <ranges>
 #include <set>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -416,7 +424,6 @@ RGB hsv_to_rgb(double h, double s, double v) {
     return {rgb.r + m, rgb.g + m, rgb.b + m};
 }
 
-
 static std::string building_color(std::size_t index) {
     constexpr double GOLDEN_ANGLE = 137.50776405003785;
     constexpr double saturation = 0.65;
@@ -543,8 +550,135 @@ static void write_other_vrml(std::ostream& out, const MapData& data) {
 // ║                       建物名出力                        ║
 // ╚═════════════════════════════════════════════════════════╝
 
-static void add_building_names(const MapData& data, std::ostream& out) {
-    
+static void write_text(std::ostream& out,
+                       std::string_view text,
+                       Point position) {
+    constexpr std::string_view FMT = R"(
+Transform {{
+  translation {0} {1} {2}
+  children [
+    Shape {{
+      appearance Appearance {{
+        material Material {{ diffuseColor 0.2 0.8 1.0 }}
+      }}
+      geometry Text {{
+        string [ "{3}" ]
+        fontStyle FontStyle {{
+          style "PLAIN"
+          justify [ "MIDDLE" "MIDDLE" ]
+        }}
+      }}
+    }}
+  ]
+}}
+)";
+
+    std::string escaped;
+    escaped.reserve(text.size());
+    for (const char c : text) {
+        switch (c) {
+            case '\\':
+                escaped += "\\\\";
+                break;
+            case '"':
+                escaped += "\\\"";
+                break;
+            case '\n':
+            case '\r':
+                escaped += ' ';
+                break;
+            default:
+                escaped += c;
+        }
+    }
+
+    std::print(out, FMT, position.x, position.y, position.z, escaped);
+}
+
+/// 欠損点では、指定点に最も近い有効な格子点の高さを返す
+static std::optional<double> nearest_height(const MapData& data, Coord target) {
+    if (!data.is_missing(target)) return data.at(target);
+
+    for (int distance = 1; distance < std::max(data.rows, data.cols);
+         ++distance) {
+        std::optional<double> height;
+        int nearest_distance_squared = std::numeric_limits<int>::max();
+        for (int di = -distance; di <= distance; ++di) {
+            for (int dj = -distance; dj <= distance; ++dj) {
+                if (std::max(std::abs(di), std::abs(dj)) != distance) continue;
+                const Coord candidate {target.i + di, target.j + dj};
+                if (!data.contains(candidate) || data.is_missing(candidate)) {
+                    continue;
+                }
+
+                const int distance_squared = di * di + dj * dj;
+                if (distance_squared < nearest_distance_squared) {
+                    nearest_distance_squared = distance_squared;
+                    height = data.at(candidate);
+                }
+            }
+        }
+        if (height) return height;
+    }
+    return std::nullopt;
+}
+
+static void write_building_names(const MapData& data, std::ostream& out) {
+    constexpr std::string_view CSV_PATH = "./data/buildings-converted.csv";
+    constexpr std::string_view CREATE_CSV_COMMAND =
+        "python ./tools/building-names.py";
+    constexpr double HEIGHT_OFFSET = 5.0;
+
+    if (!std::filesystem::is_regular_file(CSV_PATH)) {
+        std::println("建物名データを作成中...");
+        if (std::system(CREATE_CSV_COMMAND.data()) != 0) {
+            log_warning("建物名データの作成に失敗しました");
+            return;
+        }
+    }
+
+    std::ifstream csv {CSV_PATH.data()};
+    if (!csv) {
+        log_warning("建物名データを読み込めませんでした");
+        return;
+    }
+
+    std::string line;
+    std::getline(csv, line); // name,x,z
+    while (std::getline(csv, line)) {
+        const std::size_t first_comma = line.find(',');
+        if (first_comma == std::string::npos || first_comma == 0) {
+            continue;
+        }
+        const std::size_t second_comma = line.find(',', first_comma + 1);
+        if (second_comma == std::string::npos) continue;
+
+        const std::string_view name {line.data(), first_comma};
+        const std::string_view x_text {line.data() + first_comma + 1,
+                                       second_comma - first_comma - 1};
+        const std::string_view z_text {line.data() + second_comma + 1,
+                                       line.size() - second_comma - 1};
+
+        try {
+            const int x = std::lround(std::stod(std::string(x_text)));
+            const int source_z = std::lround(std::stod(std::string(z_text)));
+
+            // read_map() が入力データの z 軸を反転するため、CSV の z 座標を
+            // MapData の行番号へ変換する
+            const Coord coord {data.rows - 1 - (source_z - data.z), x - data.x};
+            if (!data.contains(coord)) continue;
+
+            const auto height = nearest_height(data, coord);
+            if (!height) continue;
+
+            const Point position {static_cast<double>(x),
+                                  *height + HEIGHT_OFFSET,
+                                  static_cast<double>(data.get_z(coord))};
+            write_text(out, name, position);
+        } catch (const std::exception&) {
+            log_warning("建物名データに不正な座標が含まれています");
+        }
+    }
 }
 
 static void write_main_vrml(std::ostream& out,
@@ -562,7 +696,6 @@ Inline {{
 
     std::print(out, MAIN_VRML, VRML_HEADER, ground_filename, building_filename);
 }
-
 
 /// @brief 全てのVRML化を行う
 ///
@@ -591,6 +724,9 @@ void export_vrml(const MapData& data,
         write_other_vrml(out_building, data);
         std::println("Other出力完了");
     }
+
+    write_building_names(data, out_building);
+    std::println("建物名出力完了");
 
     export_casts(out, data);
     std::println(out, BACKGROUND, config.shadows ? "TRUE" : "FALSE");
