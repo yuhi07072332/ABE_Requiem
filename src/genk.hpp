@@ -57,6 +57,7 @@ struct MapData {
     std::vector<double> grid;
     std::vector<Type> types;
     std::vector<Building> buildings;
+    std::vector<std::set<Coord>> others;
 
     int x, z; // 地図の左下の座標
 
@@ -92,7 +93,7 @@ struct MapData {
     bool contains(Coord c) const { return contains(c.i, c.j); }
 
     /*_____ 座標系変換 _____*/
-    
+
     /// i行j列に対応するPointを取得
     Point point_at(int i, int j) const {
         return Point {
@@ -116,11 +117,17 @@ void show_mapdata_types(const MapData& data);
 void show_mapdata_heights(const MapData& data);
 void show_mapdata_buildings(const MapData& data);
 std::map<int, int> calc_frequency(const std::vector<double>& heights,
-                                  int width = 5);
+                                   int width = 5);
+void log_warning(std::string_view message);
 
 /* ----- building ----- */
 
 void process_buildings(MapData& data, std::uint32_t level);
+void median_filter_buildings(MapData& data, int n);
+
+/* ----- other ----- */
+
+void process_others(MapData& data);
 
 /* ----- missing ----- */
 
@@ -134,17 +141,21 @@ void smooth_buildings(MapData& data, int max_block, double init_threshold);
 
 /* ----- vrml ----- */
 
-inline constexpr std::string_view VRML_HEADER = "#VRML V2.0 utf8";
+struct VrmlConfig {
+    bool other;
+    bool colorful_buildings;
+    bool emphasize_outline;
+    bool minecraft;
+};
 
-void write_elevation_grid(std::ostream& os, const MapData& data);
+void export_points(const MapData& data, std::ostream& os);
 void export_vrml(const MapData& data,
-                std::ostream& out,
-                std::ostream& out_ground,
-                std::string_view out_ground_filename,
-                std::ostream& out_building,
-                std::string_view out_building_filename,
-                bool colorful_buildings,
-                bool minecraft);
+                 std::ostream& out,
+                 std::ostream& out_ground,
+                 std::string_view out_ground_filename,
+                 std::ostream& out_building,
+                 std::string_view out_building_filename,
+                 const VrmlConfig& config);
 
 /* ----- cast ----- */
 

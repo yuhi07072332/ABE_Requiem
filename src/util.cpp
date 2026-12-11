@@ -7,6 +7,8 @@
 #include <utility>
 #include <map>
 
+#include <third_party/decoterm.hpp>
+
 #include "genk.hpp"
 
 std::ostream& operator<<(std::ostream& os, Coord c) {
@@ -95,3 +97,8 @@ void show_mapdata_buildings(const MapData& data) {
     std::filesystem::remove("./mapdata_temp.dat");
 }
 
+void log_warning(std::string_view message) {
+    std::println("{}{}",
+                 "WARNING: " | deco::bold | deco::fg(deco::bright_yellow),
+                 message);
+}

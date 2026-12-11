@@ -120,11 +120,6 @@ void smooth_ground(MapData& data, int max_block, double init_threshold) {
     int after = before - erased;
 
     data.ground_coords = after;
-
-    // std::println("地面平滑化: {} -> {} ({}%)",
-    //              before,
-    //              after,
-    //              -(erased * 100 / before) | deco::fg(deco::bright_yellow));
 }
 
 /// 建物の平滑化を行う
@@ -152,9 +147,4 @@ void smooth_buildings(MapData& data, int max_block, double init_threshold) {
     int after = before - erased;
 
     data.building_coords = after;
-
-    // std::println("建物平滑化: {} -> {} ({}%)",
-    //              before,
-    //              after,
-    //              -(erased * 100 / before) | deco::fg(deco::bright_yellow));
 }

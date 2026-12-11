@@ -15,15 +15,18 @@ struct Option {
     std::filesystem::path output_file;              // 出力ファイル
     bool append = false;                            // 出力する際にファイルを上書きするのではなく追加する
     
-    bool minecraft = false;
+    bool other = false;
     
-    double smooth_ground_threshold = 0.1;
+    double smooth_ground_threshold = 0.15;
     int smooth_ground_block = 64;
-    double smooth_building_threshold = 0.1;
+    double smooth_building_threshold = 0.15;
     int smooth_building_block = 16;
+    int median_filter = 0;
 
     std::uint32_t smooth_outline = 1;
     bool colorful_buildings = false;
+    bool emphasize_outline = false;
+    bool minecraft = false;
 
     std::ofstream open_output_file() const;
     std::pair<std::ofstream, std::string> open_output_file_suffix(std::string_view suffix) const;
