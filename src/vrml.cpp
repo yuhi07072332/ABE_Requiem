@@ -26,6 +26,26 @@ constexpr std::string_view BUILDING_COLOR = "0.24 0.47 0.90";
 constexpr std::string_view OUTLINE_COLOR = "1 1 1";
 constexpr std::string_view OTHER_COLOR = "1 1 0";
 
+constexpr std::string_view BACKGROUND = R"(
+DirectionalLight {{
+    direction -0 -1.0 -0   # 光が進む方向（斜め上から地面へ向かうベクトル）
+    color 1.0 0.98 0.9         # 光の色（わずかに温かみのある白）
+    intensity 1.0              # 光の強さ（0.0〜1.0）
+    ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
+    on TRUE                    # 光源のオン/オフ
+    shadows {}                 # 影描画
+}}
+
+Background {{
+    skyColor [
+        0.1 0.3 0.8,   # 天頂（真上）の色：濃い青
+        0.4 0.7 1.0,   # 空の中間：明るい青
+        0.8 0.9 1.0    # 地平線付近：白っぽい水色
+    ]
+    skyAngle [ 0.8, 1.57 ]  # 上から順に色が切り替わる角度（ラジアン）
+}}
+)";
+
 static void write_elevation_grid(
     std::ostream& os,
     const MapData& data,
@@ -67,6 +87,12 @@ Shape {{
     }
 
     std::print(os, FMT2);
+}
+
+/// @breif 点群をElevationGridで出力
+void export_points(const MapData& data, std::ostream& out) {
+    std::println(out, VRML_HEADER);
+    write_elevation_grid(out, data);
 }
 
 static Point v2d_to_Point(CDT::V2d<double> v, const MapData& data) {
@@ -122,6 +148,10 @@ Shape {{
         std::print(os, FMT3, diffuse_color);
     }
 };
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                          地面                           ║
+// ╚═════════════════════════════════════════════════════════╝
 
 /// 地面を追加
 static void add_ground(IndexedFaceSet& ifs,
@@ -179,6 +209,45 @@ static void add_ground(IndexedFaceSet& ifs,
                                     -1});
     }
 }
+
+static std::vector<Coord> collect_ground_coords(const MapData& data) {
+    const std::set<Coord> corners = {{
+        {0, 0},
+        {0, data.cols - 1},
+        {data.rows - 1, 0},
+        {data.rows - 1, data.cols - 1},
+    }};
+
+    std::vector<Coord> coords;
+    coords.reserve(data.rows * data.cols);
+    coords.insert(coords.end(), corners.begin(), corners.end());
+
+    for (int i = 0; i < data.rows; ++i) {
+        for (int j = 0; j < data.cols; ++j) {
+            const Coord coord {i, j};
+            if (corners.contains(coord) || data.is_missing(coord)) continue;
+            if (data.type_at(coord) == Type::Ground) coords.push_back(coord);
+        }
+    }
+
+    return coords;
+}
+
+static void write_ground_vrml(std::ostream& out,
+                              const MapData& data,
+                              bool colorful_buildings) {
+    std::print(out, VRML_HEADER);
+
+    const std::string_view color =
+        colorful_buildings ? COLORFUL_GROUND_COLOR : GROUND_COLOR;
+    IndexedFaceSet ground_ifs {std::string(color)};
+    add_ground(ground_ifs, collect_ground_coords(data), data);
+    ground_ifs.write_to(out);
+}
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                          建物                           ║
+// ╚═════════════════════════════════════════════════════════╝
 
 /// 制限付きドロネー三角形分割を使って建物の上面をIndexedFaceSetに追加
 static void add_building_top(IndexedFaceSet& ifs,
@@ -358,57 +427,6 @@ static std::string building_color(std::size_t index) {
     return std::format("{:.4f} {:.4f} {:.4f}", rgb.r, rgb.g, rgb.b);
 }
 
-static std::vector<Coord> collect_ground_coords(const MapData& data) {
-    const std::set<Coord> corners = {{
-        {0, 0},
-        {0, data.cols - 1},
-        {data.rows - 1, 0},
-        {data.rows - 1, data.cols - 1},
-    }};
-
-    std::vector<Coord> coords;
-    coords.reserve(data.rows * data.cols);
-    coords.insert(coords.end(), corners.begin(), corners.end());
-
-    for (int i = 0; i < data.rows; ++i) {
-        for (int j = 0; j < data.cols; ++j) {
-            const Coord coord {i, j};
-            if (corners.contains(coord) || data.is_missing(coord)) continue;
-            if (data.type_at(coord) == Type::Ground) coords.push_back(coord);
-        }
-    }
-
-    return coords;
-}
-
-static void write_main_vrml(std::ostream& out,
-                            std::string_view ground_filename,
-                            std::string_view building_filename) {
-    constexpr std::string_view MAIN_VRML = R"({}
-Inline {{
-    url "{}"
-}}
-
-Inline {{
-    url "{}"
-}}
-)";
-
-    std::print(out, MAIN_VRML, VRML_HEADER, ground_filename, building_filename);
-}
-
-static void write_ground_vrml(std::ostream& out,
-                              const MapData& data,
-                              bool colorful_buildings) {
-    std::print(out, VRML_HEADER);
-
-    const std::string_view color =
-        colorful_buildings ? COLORFUL_GROUND_COLOR : GROUND_COLOR;
-    IndexedFaceSet ground_ifs {std::string(color)};
-    add_ground(ground_ifs, collect_ground_coords(data), data);
-    ground_ifs.write_to(out);
-}
-
 static void write_colorful_building_surfaces(std::ostream& out,
                                              const MapData& data) {
     for (const auto& [i, building] : data.buildings | views::enumerate) {
@@ -470,6 +488,10 @@ static void write_building_vrml(std::ostream& out,
     }
 }
 
+// ╔═════════════════════════════════════════════════════════╗
+// ║                          Other                          ║
+// ╚═════════════════════════════════════════════════════════╝
+
 /// 領域内で揃う1m格子を、それぞれ2枚の三角形として追加する。
 static void add_other_grid(IndexedFaceSet& ifs,
                            const MapData& data,
@@ -517,31 +539,30 @@ static void write_other_vrml(std::ostream& out, const MapData& data) {
     if (!other_ifs.vertices.empty()) other_ifs.write_to(out);
 }
 
-/// @breif 点群をElevationGridで出力
-void export_points(const MapData& data, std::ostream& out) {
-    std::println(out, VRML_HEADER);
-    write_elevation_grid(out, data);
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       建物名出力                        ║
+// ╚═════════════════════════════════════════════════════════╝
+
+static void add_building_names(const MapData& data, std::ostream& out) {
+    
 }
 
-constexpr std::string_view BACKGROUND = R"(
-DirectionalLight {{
-    direction -0.5 -1.0 -0.5   # 光が進む方向（斜め上から地面へ向かうベクトル）
-    color 1.0 0.98 0.9         # 光の色（わずかに温かみのある白）
-    intensity 1.0              # 光の強さ（0.0〜1.0）
-    ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
-    on TRUE                    # 光源のオン/オフ
-    shadows {}                 # 影描画
+static void write_main_vrml(std::ostream& out,
+                            std::string_view ground_filename,
+                            std::string_view building_filename) {
+    constexpr std::string_view MAIN_VRML = R"({}
+Inline {{
+    url "{}"
 }}
 
-Background {{
-    skyColor [
-        0.1 0.3 0.8,   # 天頂（真上）の色：濃い青
-        0.4 0.7 1.0,   # 空の中間：明るい青
-        0.8 0.9 1.0    # 地平線付近：白っぽい水色
-    ]
-    skyAngle [ 0.8, 1.57 ]  # 上から順に色が切り替わる角度（ラジアン）
+Inline {{
+    url "{}"
 }}
 )";
+
+    std::print(out, MAIN_VRML, VRML_HEADER, ground_filename, building_filename);
+}
+
 
 /// @brief 全てのVRML化を行う
 ///

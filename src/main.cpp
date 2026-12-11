@@ -129,10 +129,10 @@ void all(const Option& opt) {
                 out_building_filename,
                 VrmlConfig {
                     .other = opt.other,
+                    .shadows = opt.shadows,
                     .colorful_buildings = opt.colorful_buildings,
                     .emphasize_outline = opt.emphasize_outline,
                     .minecraft = opt.minecraft,
-                    .shadows = opt.shadows
                 });
 
     std::println("{} {}, {}, {}に出力しました",

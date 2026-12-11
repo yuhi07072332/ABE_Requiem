@@ -2,3 +2,5 @@ numpy
 pyqtgraph
 pyside6
 pandas
+pyproj
+requests
