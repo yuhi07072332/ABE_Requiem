@@ -550,4 +550,6 @@ void export_vrml(const MapData& data,
         write_other_vrml(out_building, data);
         std::println("Other出力完了");
     }
+
+    export_casts(out, data);
 }
