@@ -525,20 +525,21 @@ void export_points(const MapData& data, std::ostream& out) {
 
 constexpr std::string_view BACKGROUND = R"(
 DirectionalLight {{
-  direction -0.5 -1.0 -0.5   # 光が進む方向（斜め上から地面へ向かうベクトル）
-  color 1.0 0.98 0.9         # 光の色（わずかに温かみのある白）
-  intensity 1.0              # 光の強さ（0.0〜1.0）
-  ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
-  on TRUE                    # 光源のオン/オフ
+    direction -0.5 -1.0 -0.5   # 光が進む方向（斜め上から地面へ向かうベクトル）
+    color 1.0 0.98 0.9         # 光の色（わずかに温かみのある白）
+    intensity 1.0              # 光の強さ（0.0〜1.0）
+    ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
+    on TRUE                    # 光源のオン/オフ
+    shadows {}                 # 影描画
 }}
 
 Background {{
-  skyColor [
-    0.1 0.3 0.8,   # 天頂（真上）の色：濃い青
-    0.4 0.7 1.0,   # 空の中間：明るい青
-    0.8 0.9 1.0    # 地平線付近：白っぽい水色
-  ]
-  skyAngle [ 0.8, 1.57 ]  # 上から順に色が切り替わる角度（ラジアン）
+    skyColor [
+        0.1 0.3 0.8,   # 天頂（真上）の色：濃い青
+        0.4 0.7 1.0,   # 空の中間：明るい青
+        0.8 0.9 1.0    # 地平線付近：白っぽい水色
+    ]
+    skyAngle [ 0.8, 1.57 ]  # 上から順に色が切り替わる角度（ラジアン）
 }}
 )";
 
@@ -571,5 +572,5 @@ void export_vrml(const MapData& data,
     }
 
     export_casts(out, data);
-    std::println(out, BACKGROUND);
+    std::println(out, BACKGROUND, config.shadows ? "TRUE" : "FALSE");
 }

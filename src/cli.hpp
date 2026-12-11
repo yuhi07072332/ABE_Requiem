@@ -25,6 +25,7 @@ struct Option {
 
     std::uint32_t smooth_outline = 1;
     bool colorful_buildings = false;
+    bool shadows = false;
     bool emphasize_outline = false;
     bool minecraft = false;
 

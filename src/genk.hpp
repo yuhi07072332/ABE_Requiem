@@ -143,6 +143,7 @@ void smooth_buildings(MapData& data, int max_block, double init_threshold);
 
 struct VrmlConfig {
     bool other;
+    bool shadows;
     bool colorful_buildings;
     bool emphasize_outline;
     bool minecraft;

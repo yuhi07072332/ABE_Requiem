@@ -132,6 +132,7 @@ void all(const Option& opt) {
                     .colorful_buildings = opt.colorful_buildings,
                     .emphasize_outline = opt.emphasize_outline,
                     .minecraft = opt.minecraft,
+                    .shadows = opt.shadows
                 });
 
     std::println("{} {}, {}, {}に出力しました",

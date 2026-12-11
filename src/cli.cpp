@@ -156,6 +156,11 @@ Option parse_args(int argc, const char** argv) {
         .help("建物をカラフルにして出力")
         .store_into(opt.colorful_buildings);
 
+    parser.add_argument("--shadows")
+        .flag()
+        .store_into(opt.shadows)
+        .help("影を描画する(Castle Model Viewerの拡張機能)");
+
     parser.add_argument("--minecraft")
         .flag()
         .store_into(opt.minecraft)
