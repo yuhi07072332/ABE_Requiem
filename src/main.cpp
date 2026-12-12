@@ -128,7 +128,9 @@ void all(const Option& opt) {
                 out_building,
                 out_building_filename,
                 VrmlConfig {
+                    .building_names = opt.building_names,
                     .other = opt.other,
+                    .light = opt.light,
                     .shadows = opt.shadows,
                     .colorful_buildings = opt.colorful_buildings,
                     .emphasize_outline = opt.emphasize_outline,

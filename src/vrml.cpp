@@ -34,25 +34,6 @@ constexpr std::string_view BUILDING_COLOR = "0.24 0.47 0.90";
 constexpr std::string_view OUTLINE_COLOR = "1 1 1";
 constexpr std::string_view OTHER_COLOR = "1 1 0";
 
-constexpr std::string_view BACKGROUND = R"(
-DirectionalLight {{
-    direction -0 -1.0 -0   # 光が進む方向（斜め上から地面へ向かうベクトル）
-    color 1.0 0.98 0.9         # 光の色（わずかに温かみのある白）
-    intensity 1.0              # 光の強さ（0.0〜1.0）
-    ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
-    on TRUE                    # 光源のオン/オフ
-    shadows {}                 # 影描画
-}}
-
-Background {{
-    skyColor [
-        0.1 0.3 0.8,   # 天頂（真上）の色：濃い青
-        0.4 0.7 1.0,   # 空の中間：明るい青
-        0.8 0.9 1.0    # 地平線付近：白っぽい水色
-    ]
-    skyAngle [ 0.8, 1.57 ]  # 上から順に色が切り替わる角度（ラジアン）
-}}
-)";
 
 static void write_elevation_grid(
     std::ostream& os,
@@ -551,70 +532,42 @@ static void write_other_vrml(std::ostream& out, const MapData& data) {
 // ╚═════════════════════════════════════════════════════════╝
 
     constexpr std::string_view BUILDING_LABEL_PROTO = R"(
-PROTO BuildingLabel [
+PROTO {0} [
     field SFVec3f translation 0 0 0
     field MFString string []
 ] {{
     Transform {{
         translation IS translation
         children [
-            Billboard {{
-                axisOfRotation 0 0 0
-                children [
-                    Shape {{
-                        appearance Appearance {{
-                            material Material {{
-                                diffuseColor 0 0 0
-                                emissiveColor 0.969 0.969 0.647
+            LOD {{
+                center 0 0 0
+                range [700]
+                level [
+                    Billboard {{
+                        axisOfRotation 0 0 0
+                        children [
+                            Shape {{
+                                appearance Appearance {{
+                                    material Material {{
+                                        diffuseColor 0 0 0
+                                        emissiveColor {1}
+                                    }}
+                                }}
+                                geometry Text {{
+                                    string IS string
+                                    maxExtent 10
+                                    fontStyle FontStyle {{
+                                        language "ja"
+                                        style "BOLD"
+                                        family "SANS"
+                                        size 2.5
+                                        justify [ "MIDDLE" "MIDDLE" ]
+                                    }}
+                                }}
                             }}
-                        }}
-                        geometry Text {{
-                            string IS string
-                            fontStyle FontStyle {{
-                                language "ja"
-                                style "BOLD"
-                                family "SANS"
-                                size 5.0
-                                justify [ "MIDDLE" "MIDDLE" ]
-                            }}
-                        }}
+                        ]
                     }}
-                ]
-            }}
-        ]
-    }}
-}}
-)";
-
-    constexpr std::string_view AMENITY_LABEL_PROTO = R"(
-PROTO AmenityLabel [
-    field SFVec3f translation 0 0 0
-    field MFString string []
-] {{
-    Transform {{
-        translation IS translation
-        children [
-            Billboard {{
-                axisOfRotation 0 0 0
-                children [
-                    Shape {{
-                        appearance Appearance {{
-                            material Material {{
-                                diffuseColor 0 0 0
-                                emissiveColor 0.824 0.91 1
-                            }}
-                        }}
-                        geometry Text {{
-                            string IS string
-                            fontStyle FontStyle {{
-                                language "jp"
-                                style "BOLD"
-                                family "SANS"
-                                size 5.0
-                                justify [ "MIDDLE" "MIDDLE" ]
-                            }}
-                        }}
-                    }}
+                    Group {{}}
                 ]
             }}
         ]
@@ -710,8 +663,8 @@ static void write_building_names(const MapData& data, std::ostream& out) {
         "python ./tools/building-names.py";
     constexpr double HEIGHT_OFFSET = 20.0;
 
-    std::println(out, BUILDING_LABEL_PROTO);
-    std::println(out, AMENITY_LABEL_PROTO);
+    std::println(out, BUILDING_LABEL_PROTO, "BuildingLabel", "0.969 0.969 0.647");
+    std::println(out, BUILDING_LABEL_PROTO, "AmenityLabel", "0.824 0.91 1");
 
     if (!std::filesystem::is_regular_file(CSV_PATH)) {
         std::println("建物名データを作成中...");
@@ -765,18 +718,58 @@ static void write_building_names(const MapData& data, std::ostream& out) {
 
 static void write_main_vrml(std::ostream& out,
                             std::string_view ground_filename,
-                            std::string_view building_filename) {
-    constexpr std::string_view MAIN_VRML = R"({}
-Inline {{
-    url "{}"
+                            std::string_view building_filename,
+                            const VrmlConfig& config) {
+    constexpr std::string_view MAIN_VRML = R"({0}
+NavigationInfo {{
+    type ["FLY", "EXAMINE", "WALK", "ANY"]
+    speed 100
+    headlight {3}
 }}
 
 Inline {{
-    url "{}"
+    url "{1}"
+}}
+
+Inline {{
+    url "{2}"
 }}
 )";
 
-    std::print(out, MAIN_VRML, VRML_HEADER, ground_filename, building_filename);
+    constexpr std::string_view BACKGROUND = R"(
+Background {{
+    skyColor [
+        0.1 0.3 0.8,   # 天頂（真上）の色：濃い青
+        0.4 0.7 1.0,   # 空の中間：明るい青
+        0.8 0.9 1.0    # 地平線付近：白っぽい水色
+    ]
+    skyAngle [ 0.8, 1.57 ]  # 上から順に色が切り替わる角度（ラジアン）
+}})";
+
+    constexpr std::string_view LIGHT = R"(
+DirectionalLight {{
+    direction -0 -1.0 -0   # 光が進む方向（斜め上から地面へ向かうベクトル）
+    color 1.0 0.98 0.9         # 光の色（わずかに温かみのある白）
+    intensity 1.0              # 光の強さ（0.0〜1.0）
+    ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
+    on TRUE                    # 光源のオン/オフ
+    shadows {}                 # 影描画
+}})";
+
+    std::print(
+        out,
+        MAIN_VRML,
+        VRML_HEADER,
+        ground_filename,
+        building_filename,
+        config.light ? "FALSE" : "TRUE"
+    );
+
+    std::println(out, BACKGROUND);
+
+    if (config.light) {
+        std::println(out, LIGHT, config.shadows ? "TRUE" : "FALSE");
+    }
 }
 
 /// @brief 全てのVRML化を行う
@@ -793,7 +786,7 @@ void export_vrml(const MapData& data,
                  std::ostream& out_building,
                  std::string_view out_building_filename,
                  const VrmlConfig& config) {
-    write_main_vrml(out, out_ground_filename, out_building_filename);
+    write_main_vrml(out, out_ground_filename, out_building_filename, config);
     write_ground_vrml(out_ground, data, config.colorful_buildings);
 
     std::println("地面出力完了");
@@ -807,9 +800,10 @@ void export_vrml(const MapData& data,
         std::println("Other出力完了");
     }
 
-    write_building_names(data, out_building);
-    std::println("建物名出力完了");
+    if (config.building_names) {
+        write_building_names(data, out_building);
+        std::println("建物名出力完了");
+    }
 
     export_casts(out, data);
-    std::println(out, BACKGROUND, config.shadows ? "TRUE" : "FALSE");
 }

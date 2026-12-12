@@ -156,6 +156,16 @@ Option parse_args(int argc, const char** argv) {
         .help("建物をカラフルにして出力")
         .store_into(opt.colorful_buildings);
 
+    parser.add_argument("--building-names")
+        .flag()
+        .store_into(opt.building_names)
+        .help("建物名ラベルを出力する");
+
+    parser.add_argument("--light")
+        .flag()
+        .store_into(opt.light)
+        .help("光源を追加する");
+
     parser.add_argument("--shadows")
         .flag()
         .store_into(opt.shadows)

@@ -142,7 +142,9 @@ void smooth_buildings(MapData& data, int max_block, double init_threshold);
 /* ----- vrml ----- */
 
 struct VrmlConfig {
+    bool building_names;
     bool other;
+    bool light;
     bool shadows;
     bool colorful_buildings;
     bool emphasize_outline;
