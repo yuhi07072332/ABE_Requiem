@@ -534,39 +534,23 @@ constexpr std::string_view BUILDING_LABEL_PROTO = R"(
 PROTO {0} [
     field SFVec3f translation 0 0 0
     field MFString string []
+    field SFNode appearance NULL
+    field SFNode fontStyle NULL
 ] {{
     Transform {{
         translation IS translation
         children [
-            LOD {{
-                center 0 0 0
-                range [700]
-                level [
-                    Billboard {{
-                        axisOfRotation 0 0 0
-                        children [
-                            Shape {{
-                                appearance Appearance {{
-                                    material Material {{
-                                        diffuseColor 0 0 0
-                                        emissiveColor {1}
-                                    }}
-                                }}
-                                geometry Text {{
-                                    string IS string
-                                    maxExtent 10
-                                    fontStyle FontStyle {{
-                                        language "ja"
-                                        style "BOLD"
-                                        family "SANS"
-                                        size 2.5
-                                        justify [ "MIDDLE" "MIDDLE" ]
-                                    }}
-                                }}
-                            }}
-                        ]
+            Billboard {{
+                axisOfRotation 0 0 0
+                children [
+                    Shape {{
+                        appearance IS appearance
+                        geometry Text {{
+                            string IS string
+                            maxExtent 10
+                            fontStyle IS fontStyle
+                        }}
                     }}
-                    Group {{}}
                 ]
             }}
         ]
@@ -574,12 +558,12 @@ PROTO {0} [
 }}
 )";
 
-static void write_text(std::ostream& out,
-                       std::string_view text,
-                       std::string_view label_type,
-                       Point position) {
+static void write_text_escaped(std::ostream& out,
+                               std::string_view text,
+                               std::string_view label_type,
+                               Point position) {
     constexpr std::string_view FMT =
-        R"({0} {{ translation {1} {2} {3} string ["{4}"]}})";
+        R"({0} {{ translation {1} {2} {3} string ["{4}"] appearance USE {0}Appearance fontStyle USE {0}FontStyle}})";
 
     std::string escaped;
     escaped.reserve(text.size());
@@ -665,9 +649,54 @@ static void write_building_names(const MapData& data, std::ostream& out) {
     constexpr int LABEL_GRID_SIZE = 5;
     constexpr double LABEL_STACK_HEIGHT = 3.0;
 
+    constexpr std::string_view FIRST_LABEL_FMT = R"(
+{0} {{
+    translation {1} {2} {3}
+    string ["{4}"]
+    appearance DEF {0}Appearance Appearance {{
+        shadowCaster FALSE
+        material Material {{
+            diffuseColor 0 0 0
+            emissiveColor {5}
+        }}
+    }}
+
+    fontStyle DEF {0}FontStyle FontStyle {{
+        style "BOLD"
+        family "SANS"
+        size 2.5
+        justify [ "MIDDLE" "MIDDLE" ]
+    }}
+}}
+)";
+
+
     std::println(
-        out, BUILDING_LABEL_PROTO, "BuildingLabel", "0.969 0.969 0.647");
-    std::println(out, BUILDING_LABEL_PROTO, "AmenityLabel", "0.824 0.91 1");
+        out, BUILDING_LABEL_PROTO, "BuildingLabel");
+    std::println(out, BUILDING_LABEL_PROTO, "AmenityLabel");
+
+    Point p = data.point_at(0, 0);
+    std::println(
+        out,
+        FIRST_LABEL_FMT,
+        "BuildingLabel",
+        std::to_string(p.x),
+        std::to_string(p.y),
+        std::to_string(p.z),
+        "",
+        "0.969 0.969 0.647"
+    );
+
+    std::println(
+        out,
+        FIRST_LABEL_FMT,
+        "AmenityLabel",
+        std::to_string(p.x),
+        std::to_string(p.y),
+        std::to_string(p.z),
+        "",
+        "0.824 0.91 1"
+    );
 
     if (!std::filesystem::is_regular_file(CSV_PATH)) {
         std::println("建物名データを作成中...");
@@ -718,7 +747,7 @@ static void write_building_names(const MapData& data, std::ostream& out) {
                                   *height + HEIGHT_OFFSET
                                       + stack_index * LABEL_STACK_HEIGHT,
                                   static_cast<double>(data.get_z(coord))};
-            write_text(out, fields[0], label_type, position);
+            write_text_escaped(out, fields[0], label_type, position);
         } catch (const std::exception&) {
             log_warning(std::format(
                 "建物名データに不正な座標が含まれています: {}", line));
@@ -768,6 +797,11 @@ DirectionalLight {{
     ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
     on TRUE                    # 光源のオン/オフ
     shadows {}                 # 影描画
+
+    defaultShadowMap GeneratedShadowMap {{
+        size 2048
+        update "NEXT_FRAME_ONLY"
+    }}
 }})";
 
     std::print(out,

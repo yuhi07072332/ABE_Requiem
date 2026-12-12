@@ -91,7 +91,7 @@ df["name"] = (
     .fillna(df["name_romaji"])
 )
 
-# df = df.dropna(subset=["name"]).copy()
+df = df.dropna(subset=["name"]).copy()
 
 # amenity と building の両方を持つ要素は、building を優先する。
 df.loc[df["building"].notna(), "amenity"] = pd.NA
