@@ -565,12 +565,49 @@ PROTO BuildingLabel [
                         appearance Appearance {{
                             material Material {{
                                 diffuseColor 0 0 0
-                                emissiveColor 1 1 1
+                                emissiveColor 0.969 0.969 0.647
                             }}
                         }}
                         geometry Text {{
                             string IS string
                             fontStyle FontStyle {{
+                                language "ja"
+                                style "BOLD"
+                                family "SANS"
+                                size 5.0
+                                justify [ "MIDDLE" "MIDDLE" ]
+                            }}
+                        }}
+                    }}
+                ]
+            }}
+        ]
+    }}
+}}
+)";
+
+    constexpr std::string_view AMENITY_LABEL_PROTO = R"(
+PROTO AmenityLabel [
+    field SFVec3f translation 0 0 0
+    field MFString string []
+] {{
+    Transform {{
+        translation IS translation
+        children [
+            Billboard {{
+                axisOfRotation 0 0 0
+                children [
+                    Shape {{
+                        appearance Appearance {{
+                            material Material {{
+                                diffuseColor 0 0 0
+                                emissiveColor 0.824 0.91 1
+                            }}
+                        }}
+                        geometry Text {{
+                            string IS string
+                            fontStyle FontStyle {{
+                                language "jp"
                                 style "BOLD"
                                 family "SANS"
                                 size 5.0
@@ -587,9 +624,10 @@ PROTO BuildingLabel [
 
 static void write_text(std::ostream& out,
                        std::string_view text,
+                       std::string_view label_type,
                        Point position) {
     constexpr std::string_view FMT = 
-        R"(BuildingLabel {{ translation {0} {1} {2} string ["{3}"]}})";
+        R"({0} {{ translation {1} {2} {3} string ["{4}"]}})";
 
     std::string escaped;
     escaped.reserve(text.size());
@@ -610,7 +648,7 @@ static void write_text(std::ostream& out,
         }
     }
 
-    std::print(out, FMT, position.x, position.y, position.z, escaped);
+    std::println(out, FMT, label_type, position.x, position.y, position.z, escaped);
 }
 
 static std::vector<std::string> parse_csv_line(const std::string& line) {
@@ -673,6 +711,7 @@ static void write_building_names(const MapData& data, std::ostream& out) {
     constexpr double HEIGHT_OFFSET = 20.0;
 
     std::println(out, BUILDING_LABEL_PROTO);
+    std::println(out, AMENITY_LABEL_PROTO);
 
     if (!std::filesystem::is_regular_file(CSV_PATH)) {
         std::println("建物名データを作成中...");
@@ -693,9 +732,13 @@ static void write_building_names(const MapData& data, std::ostream& out) {
     while (std::getline(csv, line)) {
         const auto fields = parse_csv_line(line);
 
+        std::string_view label_type = fields[2] == "building"
+            ? "BuildingLabel"
+            : fields[2] == "amenity" ? "AmenityLabel" : "";
+
         try {
-            const int x = std::lround(std::stod(fields[2]));
-            const int source_z = std::lround(std::stod(fields[3]));
+            const int x = std::lround(std::stod(fields[3]));
+            const int source_z = std::lround(std::stod(fields[4]));
 
             // read_map() が入力データの z 軸を反転するため、CSV の z 座標を
             // MapData の行番号へ変換する
@@ -708,7 +751,7 @@ static void write_building_names(const MapData& data, std::ostream& out) {
             const Point position {static_cast<double>(x),
                                   *height + HEIGHT_OFFSET,
                                   static_cast<double>(data.get_z(coord))};
-            write_text(out, fields[0], position);
+            write_text(out,  fields[0], label_type, position);
         } catch (const std::exception&) {
             log_warning(std::format(
                 "建物名データに不正な座標が含まれています: {}", line));
