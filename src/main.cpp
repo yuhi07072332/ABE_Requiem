@@ -43,7 +43,7 @@ void exec_all(MapData& data, const Option& opt) {
 
     const int ground_after = data.ground_coords;
     const int building_after = data.building_coords + data.building_outline_coords;
-    const int other_after = data.other_coords;
+    const int other_after = opt.other ? data.other_coords : 0;
     const int after = ground_after + building_after + other_after;
 
     const auto reduction_percent = [](int before, int after) {
