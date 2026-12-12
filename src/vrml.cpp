@@ -550,33 +550,46 @@ static void write_other_vrml(std::ostream& out, const MapData& data) {
 // ║                       建物名出力                        ║
 // ╚═════════════════════════════════════════════════════════╝
 
+    constexpr std::string_view BUILDING_LABEL_PROTO = R"(
+PROTO BuildingLabel [
+    field SFVec3f translation 0 0 0
+    field MFString string []
+] {{
+    Transform {{
+        translation IS translation
+        children [
+            Billboard {{
+                axisOfRotation 0 0 0
+                children [
+                    Shape {{
+                        appearance Appearance {{
+                            material Material {{
+                                diffuseColor 0 0 0
+                                emissiveColor 1 1 1
+                            }}
+                        }}
+                        geometry Text {{
+                            string IS string
+                            fontStyle FontStyle {{
+                                style "BOLD"
+                                family "SANS"
+                                size 5.0
+                                justify [ "MIDDLE" "MIDDLE" ]
+                            }}
+                        }}
+                    }}
+                ]
+            }}
+        ]
+    }}
+}}
+)";
+
 static void write_text(std::ostream& out,
                        std::string_view text,
                        Point position) {
-    constexpr std::string_view FMT = R"(
-Transform {{
-    translation {0} {1} {2}
-    children [
-        Shape {{
-            appearance Appearance {{
-                material Material {{
-                    diffuseColor 0 0 0
-                    emissiveColor 1 1 1
-                }}
-            }}
-            geometry Text {{
-                string [ "{3}" ]
-                fontStyle FontStyle {{
-                    style "BOLD"
-                    family "SANS"
-                    size 5.0
-                    justify [ "MIDDLE" "MIDDLE" ]
-                }}
-            }}
-        }}
-    ]
-}}
-)";
+    constexpr std::string_view FMT = 
+        R"(BuildingLabel {{ translation {0} {1} {2} string ["{3}"]}})";
 
     std::string escaped;
     escaped.reserve(text.size());
@@ -657,7 +670,9 @@ static void write_building_names(const MapData& data, std::ostream& out) {
     constexpr std::string_view CSV_PATH = "./data/buildings-converted.csv";
     constexpr std::string_view CREATE_CSV_COMMAND =
         "python ./tools/building-names.py";
-    constexpr double HEIGHT_OFFSET = 10.0;
+    constexpr double HEIGHT_OFFSET = 20.0;
+
+    std::println(out, BUILDING_LABEL_PROTO);
 
     if (!std::filesystem::is_regular_file(CSV_PATH)) {
         std::println("建物名データを作成中...");
