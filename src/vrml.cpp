@@ -1,15 +1,23 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <ostream>
 #include <print>
 #include <queue>
 #include <ranges>
 #include <set>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -69,6 +77,12 @@ Shape {{
     std::print(os, FMT2);
 }
 
+/// @breif 点群をElevationGridで出力
+void export_points(const MapData& data, std::ostream& out) {
+    std::println(out, VRML_HEADER);
+    write_elevation_grid(out, data);
+}
+
 static Point v2d_to_Point(CDT::V2d<double> v, const MapData& data) {
     return Point {.x = v.x, .y = data.at(v.y - data.z, v.x - data.x), .z = v.y};
 }
@@ -122,6 +136,10 @@ Shape {{
         std::print(os, FMT3, diffuse_color);
     }
 };
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                          地面                           ║
+// ╚═════════════════════════════════════════════════════════╝
 
 /// 地面を追加
 static void add_ground(IndexedFaceSet& ifs,
@@ -179,6 +197,45 @@ static void add_ground(IndexedFaceSet& ifs,
                                     -1});
     }
 }
+
+static std::vector<Coord> collect_ground_coords(const MapData& data) {
+    const std::set<Coord> corners = {{
+        {0, 0},
+        {0, data.cols - 1},
+        {data.rows - 1, 0},
+        {data.rows - 1, data.cols - 1},
+    }};
+
+    std::vector<Coord> coords;
+    coords.reserve(data.rows * data.cols);
+    coords.insert(coords.end(), corners.begin(), corners.end());
+
+    for (int i = 0; i < data.rows; ++i) {
+        for (int j = 0; j < data.cols; ++j) {
+            const Coord coord {i, j};
+            if (corners.contains(coord) || data.is_missing(coord)) continue;
+            if (data.type_at(coord) == Type::Ground) coords.push_back(coord);
+        }
+    }
+
+    return coords;
+}
+
+static void write_ground_vrml(std::ostream& out,
+                              const MapData& data,
+                              bool colorful_buildings) {
+    std::print(out, VRML_HEADER);
+
+    const std::string_view color =
+        colorful_buildings ? COLORFUL_GROUND_COLOR : GROUND_COLOR;
+    IndexedFaceSet ground_ifs {std::string(color)};
+    add_ground(ground_ifs, collect_ground_coords(data), data);
+    ground_ifs.write_to(out);
+}
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                          建物                           ║
+// ╚═════════════════════════════════════════════════════════╝
 
 /// 制限付きドロネー三角形分割を使って建物の上面をIndexedFaceSetに追加
 static void add_building_top(IndexedFaceSet& ifs,
@@ -347,7 +404,6 @@ RGB hsv_to_rgb(double h, double s, double v) {
     return {rgb.r + m, rgb.g + m, rgb.b + m};
 }
 
-
 static std::string building_color(std::size_t index) {
     constexpr double GOLDEN_ANGLE = 137.50776405003785;
     constexpr double saturation = 0.65;
@@ -356,57 +412,6 @@ static std::string building_color(std::size_t index) {
     const double hue = std::fmod(index * GOLDEN_ANGLE, 360.0);
     const RGB rgb = hsv_to_rgb(hue, saturation, value);
     return std::format("{:.4f} {:.4f} {:.4f}", rgb.r, rgb.g, rgb.b);
-}
-
-static std::vector<Coord> collect_ground_coords(const MapData& data) {
-    const std::set<Coord> corners = {{
-        {0, 0},
-        {0, data.cols - 1},
-        {data.rows - 1, 0},
-        {data.rows - 1, data.cols - 1},
-    }};
-
-    std::vector<Coord> coords;
-    coords.reserve(data.rows * data.cols);
-    coords.insert(coords.end(), corners.begin(), corners.end());
-
-    for (int i = 0; i < data.rows; ++i) {
-        for (int j = 0; j < data.cols; ++j) {
-            const Coord coord {i, j};
-            if (corners.contains(coord) || data.is_missing(coord)) continue;
-            if (data.type_at(coord) == Type::Ground) coords.push_back(coord);
-        }
-    }
-
-    return coords;
-}
-
-static void write_main_vrml(std::ostream& out,
-                            std::string_view ground_filename,
-                            std::string_view building_filename) {
-    constexpr std::string_view MAIN_VRML = R"({}
-Inline {{
-    url "{}"
-}}
-
-Inline {{
-    url "{}"
-}}
-)";
-
-    std::print(out, MAIN_VRML, VRML_HEADER, ground_filename, building_filename);
-}
-
-static void write_ground_vrml(std::ostream& out,
-                              const MapData& data,
-                              bool colorful_buildings) {
-    std::print(out, VRML_HEADER);
-
-    const std::string_view color =
-        colorful_buildings ? COLORFUL_GROUND_COLOR : GROUND_COLOR;
-    IndexedFaceSet ground_ifs {std::string(color)};
-    add_ground(ground_ifs, collect_ground_coords(data), data);
-    ground_ifs.write_to(out);
 }
 
 static void write_colorful_building_surfaces(std::ostream& out,
@@ -470,6 +475,10 @@ static void write_building_vrml(std::ostream& out,
     }
 }
 
+// ╔═════════════════════════════════════════════════════════╗
+// ║                          Other                          ║
+// ╚═════════════════════════════════════════════════════════╝
+
 /// 領域内で揃う1m格子を、それぞれ2枚の三角形として追加する。
 static void add_other_grid(IndexedFaceSet& ifs,
                            const MapData& data,
@@ -517,30 +526,297 @@ static void write_other_vrml(std::ostream& out, const MapData& data) {
     if (!other_ifs.vertices.empty()) other_ifs.write_to(out);
 }
 
-/// @breif 点群をElevationGridで出力
-void export_points(const MapData& data, std::ostream& out) {
-    std::println(out, VRML_HEADER);
-    write_elevation_grid(out, data);
-}
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       建物名出力                        ║
+// ╚═════════════════════════════════════════════════════════╝
 
-constexpr std::string_view BACKGROUND = R"(
-DirectionalLight {{
-  direction -0.5 -1.0 -0.5   # 光が進む方向（斜め上から地面へ向かうベクトル）
-  color 1.0 0.98 0.9         # 光の色（わずかに温かみのある白）
-  intensity 1.0              # 光の強さ（0.0〜1.0）
-  ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
-  on TRUE                    # 光源のオン/オフ
-}}
-
-Background {{
-  skyColor [
-    0.1 0.3 0.8,   # 天頂（真上）の色：濃い青
-    0.4 0.7 1.0,   # 空の中間：明るい青
-    0.8 0.9 1.0    # 地平線付近：白っぽい水色
-  ]
-  skyAngle [ 0.8, 1.57 ]  # 上から順に色が切り替わる角度（ラジアン）
+constexpr std::string_view BUILDING_LABEL_PROTO = R"(
+PROTO {0} [
+    field SFVec3f translation 0 0 0
+    field MFString string []
+    field SFNode appearance NULL
+    field SFNode fontStyle NULL
+] {{
+    Transform {{
+        translation IS translation
+        children [
+            Billboard {{
+                axisOfRotation 0 0 0
+                children [
+                    Shape {{
+                        appearance IS appearance
+                        geometry Text {{
+                            string IS string
+                            maxExtent 10
+                            fontStyle IS fontStyle
+                        }}
+                    }}
+                ]
+            }}
+        ]
+    }}
 }}
 )";
+
+static void write_text_escaped(std::ostream& out,
+                               std::string_view text,
+                               std::string_view label_type,
+                               Point position) {
+    constexpr std::string_view FMT =
+        R"({0} {{ translation {1} {2} {3} string ["{4}"] appearance USE {0}Appearance fontStyle USE {0}FontStyle}})";
+
+    std::string escaped;
+    escaped.reserve(text.size());
+    for (const char c : text) {
+        switch (c) {
+            case '\\':
+                escaped += "\\\\";
+                break;
+            case '"':
+                escaped += "\\\"";
+                break;
+            case '\n':
+            case '\r':
+                escaped += ' ';
+                break;
+            default:
+                escaped += c;
+        }
+    }
+
+    std::println(
+        out, FMT, label_type, position.x, position.y, position.z, escaped);
+}
+
+static std::vector<std::string> parse_csv_line(const std::string& line) {
+    std::vector<std::string> fields;
+    std::string field;
+    bool quoted = false;
+
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (c == '"') {
+            if (quoted && i + 1 < line.size() && line[i + 1] == '"') {
+                field += c;
+                ++i;
+            } else {
+                quoted = !quoted;
+            }
+        } else if (c == ',' && !quoted) {
+            fields.push_back(std::move(field));
+            field.clear();
+        } else {
+            field += c;
+        }
+    }
+    fields.push_back(std::move(field));
+    return fields;
+}
+
+/// 欠損点では、指定点に最も近い有効な格子点の高さを返す
+static std::optional<double> nearest_height(const MapData& data, Coord target) {
+    if (!data.is_missing(target)) return data.at(target);
+
+    for (int distance = 1; distance < std::max(data.rows, data.cols);
+         ++distance) {
+        std::optional<double> height;
+        int nearest_distance_squared = std::numeric_limits<int>::max();
+        for (int di = -distance; di <= distance; ++di) {
+            for (int dj = -distance; dj <= distance; ++dj) {
+                if (std::max(std::abs(di), std::abs(dj)) != distance) continue;
+                const Coord candidate {target.i + di, target.j + dj};
+                if (!data.contains(candidate) || data.is_missing(candidate)) {
+                    continue;
+                }
+
+                const int distance_squared = di * di + dj * dj;
+                if (distance_squared < nearest_distance_squared) {
+                    nearest_distance_squared = distance_squared;
+                    height = data.at(candidate);
+                }
+            }
+        }
+        if (height) return height;
+    }
+    return std::nullopt;
+}
+
+static void write_building_names(const MapData& data, std::ostream& out) {
+    constexpr std::string_view CSV_PATH = "./data/buildings-converted.csv";
+    constexpr std::string_view CREATE_CSV_COMMAND =
+        "python ./tools/building-names.py";
+    constexpr double HEIGHT_OFFSET = 20.0;
+    constexpr int LABEL_GRID_SIZE = 5;
+    constexpr double LABEL_STACK_HEIGHT = 3.0;
+
+    constexpr std::string_view FIRST_LABEL_FMT = R"(
+{0} {{
+    translation {1} {2} {3}
+    string ["{4}"]
+    appearance DEF {0}Appearance Appearance {{
+        shadowCaster FALSE
+        material Material {{
+            diffuseColor 0 0 0
+            emissiveColor {5}
+        }}
+    }}
+
+    fontStyle DEF {0}FontStyle FontStyle {{
+        style "BOLD"
+        family "SANS"
+        size 2.5
+        justify [ "MIDDLE" "MIDDLE" ]
+    }}
+}}
+)";
+
+
+    std::println(
+        out, BUILDING_LABEL_PROTO, "BuildingLabel");
+    std::println(out, BUILDING_LABEL_PROTO, "AmenityLabel");
+
+    Point p = data.point_at(0, 0);
+    std::println(
+        out,
+        FIRST_LABEL_FMT,
+        "BuildingLabel",
+        std::to_string(p.x),
+        std::to_string(p.y),
+        std::to_string(p.z),
+        "",
+        "0.969 0.969 0.647"
+    );
+
+    std::println(
+        out,
+        FIRST_LABEL_FMT,
+        "AmenityLabel",
+        std::to_string(p.x),
+        std::to_string(p.y),
+        std::to_string(p.z),
+        "",
+        "0.824 0.91 1"
+    );
+
+    if (!std::filesystem::is_regular_file(CSV_PATH)) {
+        std::println("建物名データを作成中...");
+        if (std::system(CREATE_CSV_COMMAND.data()) != 0) {
+            log_warning("建物名データの作成に失敗しました");
+            return;
+        }
+    }
+
+    std::ifstream csv {CSV_PATH.data()};
+    if (!csv) {
+        log_warning("建物名データを読み込めませんでした");
+        return;
+    }
+
+    // 5m 格子ごとに、すでに出力したラベル数を保持する。
+    std::map<Coord, int> label_counts;
+    std::string line;
+    std::getline(csv, line); // name,x,z
+    while (std::getline(csv, line)) {
+        const auto fields = parse_csv_line(line);
+
+        std::string_view label_type = fields[2] == "building"  ? "BuildingLabel"
+                                      : fields[2] == "amenity" ? "AmenityLabel"
+                                                               : "";
+
+        try {
+            const int x = std::lround(std::stod(fields[3]));
+            const int source_z = std::lround(std::stod(fields[4]));
+
+            // read_map() が入力データの z 軸を反転するため、CSV の z 座標を
+            // MapData の行番号へ変換する
+            const Coord coord {data.rows - 1 - (source_z - data.z), x - data.x};
+            if (!data.contains(coord)) continue;
+
+            const auto height = nearest_height(data, coord);
+            if (!height) continue;
+
+            const Coord label_grid {
+                static_cast<int>(
+                    std::lround(static_cast<double>(coord.i) / LABEL_GRID_SIZE))
+                    * LABEL_GRID_SIZE,
+                static_cast<int>(
+                    std::lround(static_cast<double>(coord.j) / LABEL_GRID_SIZE))
+                    * LABEL_GRID_SIZE};
+            const int stack_index = label_counts[label_grid]++;
+            const Point position {static_cast<double>(x),
+                                  *height + HEIGHT_OFFSET
+                                      + stack_index * LABEL_STACK_HEIGHT,
+                                  static_cast<double>(data.get_z(coord))};
+            write_text_escaped(out, fields[0], label_type, position);
+        } catch (const std::exception&) {
+            log_warning(std::format(
+                "建物名データに不正な座標が含まれています: {}", line));
+        }
+    }
+}
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       メイン出力                        ║
+// ╚═════════════════════════════════════════════════════════╝
+
+static void write_main_vrml(std::ostream& out,
+                            std::string_view ground_filename,
+                            std::string_view building_filename,
+                            const VrmlConfig& config) {
+    constexpr std::string_view MAIN_VRML = R"({0}
+NavigationInfo {{
+    type ["FLY", "EXAMINE", "WALK", "ANY"]
+    speed 100
+    headlight {3}
+}}
+
+Inline {{
+    url "{1}"
+}}
+
+Inline {{
+    url "{2}"
+}}
+)";
+
+    constexpr std::string_view BACKGROUND = R"(
+Background {{
+    skyColor [
+        0.1 0.3 0.8,   # 天頂（真上）の色：濃い青
+        0.4 0.7 1.0,   # 空の中間：明るい青
+        0.8 0.9 1.0    # 地平線付近：白っぽい水色
+    ]
+    skyAngle [ 0.8, 1.57 ]  # 上から順に色が切り替わる角度（ラジアン）
+}})";
+
+    constexpr std::string_view LIGHT = R"(
+DirectionalLight {{
+    direction -0 -1.0 -0   # 光が進む方向（斜め上から地面へ向かうベクトル）
+    color 1.0 0.98 0.9         # 光の色（わずかに温かみのある白）
+    intensity 1.0              # 光の強さ（0.0〜1.0）
+    ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
+    on TRUE                    # 光源のオン/オフ
+    shadows {}                 # 影描画
+
+    defaultShadowMap GeneratedShadowMap {{
+        size 2048
+        update "NEXT_FRAME_ONLY"
+    }}
+}})";
+
+    std::print(out,
+               MAIN_VRML,
+               VRML_HEADER,
+               ground_filename,
+               building_filename,
+               config.light ? "FALSE" : "TRUE");
+
+    std::println(out, BACKGROUND);
+
+    if (config.light) {
+        std::println(out, LIGHT, config.shadows ? "TRUE" : "FALSE");
+    }
+}
 
 /// @brief 全てのVRML化を行う
 ///
@@ -556,7 +832,7 @@ void export_vrml(const MapData& data,
                  std::ostream& out_building,
                  std::string_view out_building_filename,
                  const VrmlConfig& config) {
-    write_main_vrml(out, out_ground_filename, out_building_filename);
+    write_main_vrml(out, out_ground_filename, out_building_filename, config);
     write_ground_vrml(out_ground, data, config.colorful_buildings);
 
     std::println("地面出力完了");
@@ -570,6 +846,10 @@ void export_vrml(const MapData& data,
         std::println("Other出力完了");
     }
 
+    if (config.building_names) {
+        write_building_names(data, out_building);
+        std::println("建物名出力完了");
+    }
+
     export_casts(out, data);
-    std::println(out, BACKGROUND);
 }
