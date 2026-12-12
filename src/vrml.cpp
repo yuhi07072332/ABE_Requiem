@@ -34,7 +34,6 @@ constexpr std::string_view BUILDING_COLOR = "0.24 0.47 0.90";
 constexpr std::string_view OUTLINE_COLOR = "1 1 1";
 constexpr std::string_view OTHER_COLOR = "1 1 0";
 
-
 static void write_elevation_grid(
     std::ostream& os,
     const MapData& data,
@@ -531,7 +530,7 @@ static void write_other_vrml(std::ostream& out, const MapData& data) {
 // ║                       建物名出力                        ║
 // ╚═════════════════════════════════════════════════════════╝
 
-    constexpr std::string_view BUILDING_LABEL_PROTO = R"(
+constexpr std::string_view BUILDING_LABEL_PROTO = R"(
 PROTO {0} [
     field SFVec3f translation 0 0 0
     field MFString string []
@@ -579,7 +578,7 @@ static void write_text(std::ostream& out,
                        std::string_view text,
                        std::string_view label_type,
                        Point position) {
-    constexpr std::string_view FMT = 
+    constexpr std::string_view FMT =
         R"({0} {{ translation {1} {2} {3} string ["{4}"]}})";
 
     std::string escaped;
@@ -601,7 +600,8 @@ static void write_text(std::ostream& out,
         }
     }
 
-    std::println(out, FMT, label_type, position.x, position.y, position.z, escaped);
+    std::println(
+        out, FMT, label_type, position.x, position.y, position.z, escaped);
 }
 
 static std::vector<std::string> parse_csv_line(const std::string& line) {
@@ -662,8 +662,11 @@ static void write_building_names(const MapData& data, std::ostream& out) {
     constexpr std::string_view CREATE_CSV_COMMAND =
         "python ./tools/building-names.py";
     constexpr double HEIGHT_OFFSET = 20.0;
+    constexpr int LABEL_GRID_SIZE = 5;
+    constexpr double LABEL_STACK_HEIGHT = 3.0;
 
-    std::println(out, BUILDING_LABEL_PROTO, "BuildingLabel", "0.969 0.969 0.647");
+    std::println(
+        out, BUILDING_LABEL_PROTO, "BuildingLabel", "0.969 0.969 0.647");
     std::println(out, BUILDING_LABEL_PROTO, "AmenityLabel", "0.824 0.91 1");
 
     if (!std::filesystem::is_regular_file(CSV_PATH)) {
@@ -680,14 +683,16 @@ static void write_building_names(const MapData& data, std::ostream& out) {
         return;
     }
 
+    // 5m 格子ごとに、すでに出力したラベル数を保持する。
+    std::map<Coord, int> label_counts;
     std::string line;
     std::getline(csv, line); // name,x,z
     while (std::getline(csv, line)) {
         const auto fields = parse_csv_line(line);
 
-        std::string_view label_type = fields[2] == "building"
-            ? "BuildingLabel"
-            : fields[2] == "amenity" ? "AmenityLabel" : "";
+        std::string_view label_type = fields[2] == "building"  ? "BuildingLabel"
+                                      : fields[2] == "amenity" ? "AmenityLabel"
+                                                               : "";
 
         try {
             const int x = std::lround(std::stod(fields[3]));
@@ -701,10 +706,19 @@ static void write_building_names(const MapData& data, std::ostream& out) {
             const auto height = nearest_height(data, coord);
             if (!height) continue;
 
+            const Coord label_grid {
+                static_cast<int>(
+                    std::lround(static_cast<double>(coord.i) / LABEL_GRID_SIZE))
+                    * LABEL_GRID_SIZE,
+                static_cast<int>(
+                    std::lround(static_cast<double>(coord.j) / LABEL_GRID_SIZE))
+                    * LABEL_GRID_SIZE};
+            const int stack_index = label_counts[label_grid]++;
             const Point position {static_cast<double>(x),
-                                  *height + HEIGHT_OFFSET,
+                                  *height + HEIGHT_OFFSET
+                                      + stack_index * LABEL_STACK_HEIGHT,
                                   static_cast<double>(data.get_z(coord))};
-            write_text(out,  fields[0], label_type, position);
+            write_text(out, fields[0], label_type, position);
         } catch (const std::exception&) {
             log_warning(std::format(
                 "建物名データに不正な座標が含まれています: {}", line));
@@ -756,14 +770,12 @@ DirectionalLight {{
     shadows {}                 # 影描画
 }})";
 
-    std::print(
-        out,
-        MAIN_VRML,
-        VRML_HEADER,
-        ground_filename,
-        building_filename,
-        config.light ? "FALSE" : "TRUE"
-    );
+    std::print(out,
+               MAIN_VRML,
+               VRML_HEADER,
+               ground_filename,
+               building_filename,
+               config.light ? "FALSE" : "TRUE");
 
     std::println(out, BACKGROUND);
 

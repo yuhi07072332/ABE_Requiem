@@ -93,7 +93,9 @@ df["name"] = (
 
 # df = df.dropna(subset=["name"]).copy()
 
-# amenity と building の両方を持つ要素は、種別ごとに1行ずつ出力する。
+# amenity と building の両方を持つ要素は、building を優先する。
+df.loc[df["building"].notna(), "amenity"] = pd.NA
+
 df = df.melt(
     id_vars=["name", "name_en", "lon", "lat"],
     value_vars=["building", "amenity"],
