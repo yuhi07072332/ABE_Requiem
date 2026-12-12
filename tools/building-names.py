@@ -37,8 +37,8 @@ BUILDINGS_CONVERTED_CSV_PATH = PROJECT_PATH / "data" / "buildings-converted.csv"
 if not BUILDINGS_CSV_PATH.is_file():
     print("overpassからデータをクエリ中...")
     query = f"""
-    [out:csv(name, ::lon, ::lat; true; ",")]
-    [timeout:25]
+    [out:csv(name, "name:en", "name:ja-Latn", int_name, ::lon, ::lat; true; ",")]
+    [timeout:50]
     [bbox:35.67778076887339,139.74629845909553,
         35.7122324550997,139.7719238098951];
 
@@ -64,13 +64,23 @@ if not BUILDINGS_CSV_PATH.is_file():
     response.encoding = "utf-8"
 
     df = pd.read_csv(StringIO(response.text))
-    df.columns = ["name", "lon", "lat"]
+    df.columns = [
+        "name", "name_en", "name_romaji",
+        "name_int", "lon", "lat"
+    ]
 
     df.to_csv(BUILDINGS_CSV_PATH, index=False)
     print("クエリー成功: .data/buildings.csvに出力しました")
 else:
     df = pd.read_csv(BUILDINGS_CSV_PATH)
 
+df["name"] = (
+    df["name_en"]
+    .fillna(df["name_int"])
+    .fillna(df["name_romaji"])
+)
+
+df = df.dropna(subset=["name"]).copy()
 
 transformer = Transformer.from_crs(
     "EPSG:4326",
@@ -79,11 +89,11 @@ transformer = Transformer.from_crs(
 )
 
 df["x"], df["z"] = transformer.transform(
-    df["lon"].to_numpy(),
-    df["lat"].to_numpy()
+    df.loc[:, "lon"].to_numpy(),
+    df.loc[:, "lat"].to_numpy()
 )
 
-df[["name", "x", "z"]].to_csv(
+df.loc[:, ["name", "name_en", "x", "z"]].to_csv(
     BUILDINGS_CONVERTED_CSV_PATH,
     index=False,
     encoding="utf-8",

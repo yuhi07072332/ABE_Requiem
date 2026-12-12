@@ -555,21 +555,26 @@ static void write_text(std::ostream& out,
                        Point position) {
     constexpr std::string_view FMT = R"(
 Transform {{
-  translation {0} {1} {2}
-  children [
-    Shape {{
-      appearance Appearance {{
-        material Material {{ diffuseColor 0.2 0.8 1.0 }}
-      }}
-      geometry Text {{
-        string [ "{3}" ]
-        fontStyle FontStyle {{
-          style "PLAIN"
-          justify [ "MIDDLE" "MIDDLE" ]
+    translation {0} {1} {2}
+    children [
+        Shape {{
+            appearance Appearance {{
+                material Material {{
+                    diffuseColor 0 0 0
+                    emissiveColor 1 1 1
+                }}
+            }}
+            geometry Text {{
+                string [ "{3}" ]
+                fontStyle FontStyle {{
+                    style "BOLD"
+                    family "SANS"
+                    size 5.0
+                    justify [ "MIDDLE" "MIDDLE" ]
+                }}
+            }}
         }}
-      }}
-    }}
-  ]
+    ]
 }}
 )";
 
@@ -593,6 +598,31 @@ Transform {{
     }
 
     std::print(out, FMT, position.x, position.y, position.z, escaped);
+}
+
+static std::vector<std::string> parse_csv_line(const std::string& line) {
+    std::vector<std::string> fields;
+    std::string field;
+    bool quoted = false;
+
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (c == '"') {
+            if (quoted && i + 1 < line.size() && line[i + 1] == '"') {
+                field += c;
+                ++i;
+            } else {
+                quoted = !quoted;
+            }
+        } else if (c == ',' && !quoted) {
+            fields.push_back(std::move(field));
+            field.clear();
+        } else {
+            field += c;
+        }
+    }
+    fields.push_back(std::move(field));
+    return fields;
 }
 
 /// 欠損点では、指定点に最も近い有効な格子点の高さを返す
@@ -627,7 +657,7 @@ static void write_building_names(const MapData& data, std::ostream& out) {
     constexpr std::string_view CSV_PATH = "./data/buildings-converted.csv";
     constexpr std::string_view CREATE_CSV_COMMAND =
         "python ./tools/building-names.py";
-    constexpr double HEIGHT_OFFSET = 5.0;
+    constexpr double HEIGHT_OFFSET = 10.0;
 
     if (!std::filesystem::is_regular_file(CSV_PATH)) {
         std::println("建物名データを作成中...");
@@ -646,22 +676,11 @@ static void write_building_names(const MapData& data, std::ostream& out) {
     std::string line;
     std::getline(csv, line); // name,x,z
     while (std::getline(csv, line)) {
-        const std::size_t first_comma = line.find(',');
-        if (first_comma == std::string::npos || first_comma == 0) {
-            continue;
-        }
-        const std::size_t second_comma = line.find(',', first_comma + 1);
-        if (second_comma == std::string::npos) continue;
-
-        const std::string_view name {line.data(), first_comma};
-        const std::string_view x_text {line.data() + first_comma + 1,
-                                       second_comma - first_comma - 1};
-        const std::string_view z_text {line.data() + second_comma + 1,
-                                       line.size() - second_comma - 1};
+        const auto fields = parse_csv_line(line);
 
         try {
-            const int x = std::lround(std::stod(std::string(x_text)));
-            const int source_z = std::lround(std::stod(std::string(z_text)));
+            const int x = std::lround(std::stod(fields[2]));
+            const int source_z = std::lround(std::stod(fields[3]));
 
             // read_map() が入力データの z 軸を反転するため、CSV の z 座標を
             // MapData の行番号へ変換する
@@ -674,12 +693,17 @@ static void write_building_names(const MapData& data, std::ostream& out) {
             const Point position {static_cast<double>(x),
                                   *height + HEIGHT_OFFSET,
                                   static_cast<double>(data.get_z(coord))};
-            write_text(out, name, position);
+            write_text(out, fields[0], position);
         } catch (const std::exception&) {
-            log_warning("建物名データに不正な座標が含まれています");
+            log_warning(std::format(
+                "建物名データに不正な座標が含まれています: {}", line));
         }
     }
 }
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       メイン出力                        ║
+// ╚═════════════════════════════════════════════════════════╝
 
 static void write_main_vrml(std::ostream& out,
                             std::string_view ground_filename,
