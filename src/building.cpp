@@ -320,8 +320,28 @@ static void scan_outlines(const MapData& data, Building& building) {
 // ║                       ノイズ削減                        ║
 // ╚═════════════════════════════════════════════════════════╝
 
-static bool is_parent_noise(const Building& building, const MapData& data) {
+static std::optional<double> maximum_height(const Building& building,
+                                            const MapData& data) {
+    std::optional<double> maximum;
+    for (Coord c : building.coords) {
+        if (!data.is_missing(c)) {
+            maximum = std::max(maximum.value_or(data.at(c)), data.at(c));
+        }
+    }
+    return maximum;
+}
+
+static bool is_parent_noise(const Building& building,
+                            std::optional<double> sub_maximum_height,
+                            const MapData& data) {
     constexpr double MIN_HEIGHT_VARIANCE = 4.0;
+    constexpr double MAX_HEIGHT_ABOVE_SUB = 8.0;
+
+    const auto building_maximum_height = maximum_height(building, data);
+    if (!building_maximum_height || !sub_maximum_height) return false;
+    if (*building_maximum_height - *sub_maximum_height > MAX_HEIGHT_ABOVE_SUB) {
+        return false;
+    }
 
     std::size_t count = 0;
     double mean = 0.0;
@@ -374,9 +394,17 @@ void process_buildings(MapData& data,
     std::vector<Building> parents = std::move(data.buildings);
     std::vector<Building> buildings;
     std::vector<std::size_t> valid_sub_counts(parents.size());
+    std::vector<std::optional<double>> valid_sub_maximum_heights(
+        parents.size());
     for (SubBuilding& sub : split_by_height(parents, data)) {
         if (!prepare_building(data, sub.building)) continue;
         ++valid_sub_counts[sub.parent];
+        if (const auto maximum = maximum_height(sub.building, data)) {
+            auto& parent_maximum = valid_sub_maximum_heights[sub.parent];
+            if (!parent_maximum || *maximum > *parent_maximum) {
+                parent_maximum = *maximum;
+            }
+        }
         erase_coords(parents[sub.parent], sub.building.coords);
         buildings.push_back(std::move(sub.building));
     }
@@ -389,7 +417,11 @@ void process_buildings(MapData& data,
         } else if (remove_parent_noise
                    && valid_sub_counts[static_cast<std::size_t>(parent_index)]
                           > 0
-                   && is_parent_noise(parent, data)) {
+                   && is_parent_noise(
+                       parent,
+                       valid_sub_maximum_heights[static_cast<std::size_t>(
+                           parent_index)],
+                       data)) {
             for (Coord c : parent.coords)
                 data.type_at(c) = Type::Other;
         } else {
