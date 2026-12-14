@@ -49,8 +49,7 @@ static void print_help() {
     std::println("./genk {} {} {}",
                  "[オプション...]" | deco::dim,
                  "<コマンド>" | placeholder,
-                 "<地図データファイル...>"
-                     | placeholder);
+                 "<地図データファイル...>" | placeholder);
     std::println("./genk {} {} {}",
                  "[オプション...]" | deco::dim,
                  "<コマンド>" | placeholder,
@@ -64,13 +63,13 @@ static void print_help() {
 
     std::println("{}", "オプション\n" | title);
     for (const auto& [name, metavar, help] : optional_arguments) {
-        std::string arg = std::format("{} {}",
-                                      name | highlight,
-                                      (metavar.empty() ? "" : metavar + " ") | placeholder);
+        std::string arg =
+            std::format("{} {}",
+                        name | highlight,
+                        (metavar.empty() ? "" : metavar + " ") | placeholder);
 
         std::println("{:<50}  {}", arg, help);
     }
-        
 }
 
 static void print_error(std::string_view msg) {
@@ -95,9 +94,7 @@ Option parse_args(int argc, const char** argv) {
     parser.add_argument("-d", "--directory")
         .metavar("<DIRECTORY>")
         .help("指定されたディレクトリのすべての*.datを読み込む")
-        .action([&](const std::string& dir){
-            opt.input_dir = dir;
-        });
+        .action([&](const std::string& dir) { opt.input_dir = dir; });
 
     parser.add_argument("-o")
         .default_value("out.wrl")
@@ -110,10 +107,13 @@ Option parse_args(int argc, const char** argv) {
             }
         });
 
-    parser.add_argument("--other")
+    parser.add_argument("--other").flag().store_into(opt.other).help(
+        "Otherを処理し出力");
+
+    parser.add_argument("--remove-building-noise")
         .flag()
-        .store_into(opt.other)
-        .help("Otherを処理し出力");
+        .store_into(opt.remove_building_noise)
+        .help("建物周辺のノイズを削減する");
 
     parser.add_argument("--smooth-ground")
         .store_into(opt.smooth_ground_threshold)
@@ -145,7 +145,6 @@ Option parse_args(int argc, const char** argv) {
         .metavar("<N>")
         .help("建物に対しN * Nの中央値フィルタを適用");
 
-
     parser.add_argument("--emphasize-outline")
         .flag()
         .help("建物輪郭を強調する")
@@ -161,10 +160,8 @@ Option parse_args(int argc, const char** argv) {
         .store_into(opt.building_names)
         .help("建物名ラベルを出力する");
 
-    parser.add_argument("--light")
-        .flag()
-        .store_into(opt.light)
-        .help("光源を追加する");
+    parser.add_argument("--light").flag().store_into(opt.light).help(
+        "光源を追加する");
 
     parser.add_argument("--shadows")
         .flag()
@@ -188,7 +185,6 @@ Option parse_args(int argc, const char** argv) {
             std::exit(0);
         });
 
-
     optional_arguments = parser.optional_arguments();
 
     try {
@@ -202,7 +198,8 @@ Option parse_args(int argc, const char** argv) {
     opt.output_file = std::move(output_filename);
     if (opt.input_dir) {
         if (!opt.input_files.empty()) {
-            print_error("ディレクトリを指定した場合は地図ファイルを指定していけません");
+            print_error(
+                "ディレクトリを指定した場合は地図ファイルを指定していけません");
             print_help();
             throw std::exception();
         }

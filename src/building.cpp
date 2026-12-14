@@ -42,6 +42,8 @@ constexpr std::array<Coord, 8> n8_dirs = {{
 
 constexpr double SUB_BUILDING_HEIGHT_DIFF = 4.0;
 
+auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
+
 void Building::append(Coord c) {
     coords.insert(c);
     top_left.i = std::min(top_left.i, c.i);
@@ -50,109 +52,16 @@ void Building::append(Coord c) {
     bottom_right.j = std::max(bottom_right.j, c.j);
 }
 
-auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
+static void scan_outlines(const MapData& data, Building& building);
 
-struct TraceState {
-    Coord current;
-    Coord backtrack;
-
-    auto operator<=>(const TraceState&) const = default;
-};
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       建物分割                          ║
+// ╚═════════════════════════════════════════════════════════╝
 
 struct SubBuilding {
     Building building;
     std::size_t parent;
 };
-
-static std::optional<TraceState> trace_next(TraceState state,
-                                            const MapData& data,
-                                            const Building& building,
-                                            const std::set<Coord>& visited) {
-    auto [current, backtrack] = state;
-
-    int b_dir = -1;
-    for (auto [i, dc] : n8_dirs | views::enumerate) {
-        if (dc + current == backtrack) {
-            b_dir = i;
-            break;
-        }
-    }
-
-    if (b_dir == -1) return std::nullopt;
-
-    for (int i : indices(0, n8_dirs.size())) {
-        int dir = (b_dir + i + 1) % 8;
-        Coord nc = current + n8_dirs.at(dir);
-
-        if (!data.contains(nc) || data.type_at(nc) != Type::BuildingOutline)
-            continue;
-        if (!building.coords.contains(nc)) continue;
-        if (visited.contains(nc)) continue;
-
-        int prev_dir = (dir + 7) % 8;
-        return TraceState {.current = nc,
-                           .backtrack = current + n8_dirs.at(prev_dir)};
-    }
-
-    return std::nullopt;
-}
-
-/// @brief Moore neighborhood tracingを使ってbeginから建物の輪郭を
-/// 時計回りに探索する
-///
-/// @details
-/// * 輪郭が閉路でなかった場合はnulloptを返す
-/// * 閉路の末尾の点は最初の点と一致する
-/// 参考:
-/// https://www.imageprocessingplace.com/downloads_V3/root_downloads/tutorials/contour_tracing_Abeer_George_Ghuneim/moore.html
-static std::optional<std::vector<Coord>> mnt(const MapData& data,
-                                             Coord begin,
-                                             const Building& building,
-                                             const std::set<Coord>& visited) {
-    assert(data.type_at(begin) == Type::BuildingOutline);
-
-    // 輪郭が閉曲線じゃない場合の無限ループを防ぐため、stateが重複しているかどうかも判定する
-    std::set<TraceState> visited_state;
-
-    TraceState init_state = {.current = begin,
-                             .backtrack = begin - Coord {0, 1}};
-
-    std::vector<Coord> outline_path = {begin};
-
-    std::optional<TraceState> curr_state = init_state;
-
-    while (true) {
-        if (auto [_, inserted] = visited_state.insert(*curr_state); !inserted)
-            break;
-        curr_state = trace_next(*curr_state, data, building, visited);
-        if (!curr_state.has_value()) break;
-        if (*curr_state == init_state) {
-            outline_path.push_back(outline_path.front());
-            return outline_path;
-        }
-        assert(building.coords.contains(curr_state->current));
-
-        outline_path.push_back(curr_state->current);
-    }
-
-    return std::nullopt;
-}
-
-/// @brief Buildingの全ての輪郭を時計回りの閉路としてoutline_pathsに格納
-static void scan_outlines(const MapData& data, Building& building) {
-    std::set<Coord> visited;
-
-    for (Coord c : building.coords) {
-        if (visited.contains(c)) continue;
-        if (data.type_at(c) == Type::BuildingOutline) {
-            auto outline = mnt(data, c, building, visited);
-            if (!outline) continue;
-            for (Coord c : *outline)
-                visited.insert(c);
-            building.outline_paths.emplace_back(std::move(*outline));
-        }
-    }
-}
 
 static void mark_outline(MapData& data, Building& building) {
     building.has_inner = false;
@@ -164,7 +73,6 @@ static void mark_outline(MapData& data, Building& building) {
             }
         }
     }
-
     for (Coord c : building.coords) {
         if (data.type_at(c) != Type::BuildingOutline) continue;
         for (Coord dc : n8_dirs) {
@@ -199,12 +107,10 @@ static bool prepare_building(MapData& data, Building& building) {
 static std::vector<SubBuilding> split_by_height(
     const std::vector<Building>& parents, const MapData& data) {
     std::vector<SubBuilding> result;
-
     for (const auto [parent_index, parent] : parents | views::enumerate) {
         std::set<Coord> visited;
         for (Coord start : parent.coords) {
             if (!visited.insert(start).second) continue;
-
             SubBuilding sub {Building {},
                              static_cast<std::size_t>(parent_index)};
             std::queue<Coord> pending;
@@ -213,18 +119,14 @@ static std::vector<SubBuilding> split_by_height(
                 const Coord c = pending.front();
                 pending.pop();
                 sub.building.append(c);
-
                 for (Coord direction : n4_dirs) {
                     const Coord next = c + direction;
-                    if (!parent.coords.contains(next)
-                        || visited.contains(next)) {
+                    if (!parent.coords.contains(next) || visited.contains(next))
                         continue;
-                    }
                     if (data.is_missing(c) || data.is_missing(next)
                         || std::abs(data.at(c) - data.at(next))
-                               >= SUB_BUILDING_HEIGHT_DIFF) {
+                               >= SUB_BUILDING_HEIGHT_DIFF)
                         continue;
-                    }
                     visited.insert(next);
                     pending.push(next);
                 }
@@ -238,7 +140,6 @@ static std::vector<SubBuilding> split_by_height(
 static void erase_coords(Building& building, const std::set<Coord>& coords) {
     for (Coord c : coords)
         building.coords.erase(c);
-
     building.top_left = {std::numeric_limits<int>::max(),
                          std::numeric_limits<int>::max()};
     building.bottom_right = {0, 0};
@@ -252,11 +153,202 @@ static void erase_coords(Building& building, const std::set<Coord>& coords) {
     }
 }
 
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       輪郭検出                          ║
+// ╚═════════════════════════════════════════════════════════╝
+
+struct TraceState {
+    Coord current;
+    Coord backtrack;
+    auto operator<=>(const TraceState&) const = default;
+};
+
+static std::optional<TraceState> trace_next(TraceState state,
+                                            const MapData& data,
+                                            const Building& building,
+                                            const std::set<Coord>& visited) {
+    auto [current, backtrack] = state;
+    int b_dir = -1;
+    for (auto [i, dc] : n8_dirs | views::enumerate) {
+        if (dc + current == backtrack) {
+            b_dir = i;
+            break;
+        }
+    }
+    if (b_dir == -1) return std::nullopt;
+    for (int i : indices(0, n8_dirs.size())) {
+        int dir = (b_dir + i + 1) % 8;
+        Coord nc = current + n8_dirs.at(dir);
+        if (!data.contains(nc) || data.type_at(nc) != Type::BuildingOutline)
+            continue;
+        if (!building.coords.contains(nc)) continue;
+        if (visited.contains(nc)) continue;
+        int prev_dir = (dir + 7) % 8;
+        return TraceState {.current = nc,
+                           .backtrack = current + n8_dirs.at(prev_dir)};
+    }
+    return std::nullopt;
+}
+
+/// @brief Moore neighborhood
+/// tracingを使ってbeginから建物の輪郭を時計回りに探索する
+static std::optional<std::vector<Coord>> mnt(const MapData& data,
+                                             Coord begin,
+                                             const Building& building,
+                                             const std::set<Coord>& visited) {
+    assert(data.type_at(begin) == Type::BuildingOutline);
+    std::set<TraceState> visited_state;
+    TraceState init_state = {.current = begin,
+                             .backtrack = begin - Coord {0, 1}};
+    std::vector<Coord> outline_path = {begin};
+    std::optional<TraceState> curr_state = init_state;
+    while (true) {
+        if (auto [_, inserted] = visited_state.insert(*curr_state); !inserted)
+            break;
+        curr_state = trace_next(*curr_state, data, building, visited);
+        if (!curr_state.has_value()) break;
+        if (*curr_state == init_state) {
+            outline_path.push_back(outline_path.front());
+            return outline_path;
+        }
+        assert(building.coords.contains(curr_state->current));
+        outline_path.push_back(curr_state->current);
+    }
+    return std::nullopt;
+}
+
+static void scan_outlines(const MapData& data, Building& building) {
+    std::set<Coord> visited;
+    for (Coord c : building.coords) {
+        if (visited.contains(c)) continue;
+        if (data.type_at(c) == Type::BuildingOutline) {
+            auto outline = mnt(data, c, building, visited);
+            if (!outline) continue;
+            for (Coord c : *outline)
+                visited.insert(c);
+            building.outline_paths.emplace_back(std::move(*outline));
+        }
+    }
+}
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                        輪郭削減                         ║
+// ╚═════════════════════════════════════════════════════════╝
+
+/// @brief outline_pathに対して直線の簡略化を行う
+[[maybe_unused]] static void simplify_outline_old(
+    std::vector<Coord>& outline_path) {
+    if (outline_path.size() < 2) return;
+    std::set<Coord> vertices {outline_path.front()};
+    Coord prev_dir = outline_path.at(1) - outline_path.at(0);
+    for (std::size_t i = 0; i < outline_path.size(); ++i) {
+        const Coord dir =
+            outline_path.at((i + 1) % outline_path.size()) - outline_path.at(i);
+        if (dir != prev_dir) vertices.insert(outline_path.at(i));
+        prev_dir = dir;
+    }
+    std::vector<Coord> simplified_path;
+    for (Coord c : outline_path)
+        if (vertices.contains(c)) simplified_path.push_back(c);
+    outline_path = std::move(simplified_path);
+}
+
+/// @brief RDPアルゴリズムを再帰的に適用して中間座標を削除する
+[[maybe_unused]] static void rdp(Building& building,
+                                 const std::vector<Coord>& outline_path,
+                                 std::size_t first,
+                                 std::size_t last,
+                                 long double epsilon_squared,
+                                 const auto& erase) {
+    const Coord begin = outline_path[first];
+    const Coord end = outline_path[last];
+    const long double di = static_cast<long double>(end.i) - begin.i;
+    const long double dj = static_cast<long double>(end.j) - begin.j;
+    const long double length_squared = di * di + dj * dj;
+    long double max_distance_squared = -1;
+    std::size_t farthest = first;
+    for (std::size_t i = first + 1; i < last; ++i) {
+        const long double pi =
+            static_cast<long double>(outline_path[i].i) - begin.i;
+        const long double pj =
+            static_cast<long double>(outline_path[i].j) - begin.j;
+        const long double distance_squared =
+            length_squared == 0
+                ? pi * pi + pj * pj
+                : (pi * dj - pj * di) * (pi * dj - pj * di) / length_squared;
+        if (distance_squared > max_distance_squared) {
+            max_distance_squared = distance_squared;
+            farthest = i;
+        }
+    }
+    if (max_distance_squared > epsilon_squared) {
+        rdp(building, outline_path, first, farthest, epsilon_squared, erase);
+        rdp(building, outline_path, farthest, last, epsilon_squared, erase);
+    } else {
+        for (std::size_t i = first + 1; i < last; ++i) {
+            erase(outline_path[i]);
+            building.coords.erase(outline_path[i]);
+        }
+    }
+}
+
+[[maybe_unused]] static void simplify_outlines(MapData& data,
+                                               Building& building,
+                                               std::uint32_t epsilon) {
+    for (auto& outline_path : building.outline_paths) {
+        if (outline_path.size() < 3) continue;
+        const long double epsilon_squared =
+            static_cast<long double>(epsilon) * epsilon;
+        rdp(building,
+            outline_path,
+            0,
+            outline_path.size() - 1,
+            epsilon_squared,
+            [&](Coord c) {
+                building.coords.erase(c);
+                data.at(c) = std::numeric_limits<double>::quiet_NaN();
+            });
+        std::vector<Coord> simplified_path;
+        simplified_path.reserve(outline_path.size());
+        for (Coord c : outline_path)
+            if (building.coords.contains(c)) simplified_path.push_back(c);
+        outline_path = std::move(simplified_path);
+    }
+}
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       ノイズ削減                        ║
+// ╚═════════════════════════════════════════════════════════╝
+
+static bool is_parent_noise(const Building& building, const MapData& data) {
+    constexpr double MIN_HEIGHT_VARIANCE = 4.0;
+
+    std::size_t count = 0;
+    double mean = 0.0;
+    double squared_deviation_sum = 0.0;
+    for (Coord c : building.coords) {
+        if (data.is_missing(c)) continue;
+
+        ++count;
+        const double delta = data.at(c) - mean;
+        mean += delta / static_cast<double>(count);
+        squared_deviation_sum += delta * (data.at(c) - mean);
+    }
+
+    return count >= 2
+           && squared_deviation_sum / static_cast<double>(count)
+                  >= MIN_HEIGHT_VARIANCE;
+}
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       メイン処理                        ║
+// ╚═════════════════════════════════════════════════════════╝
+
 static void update_building_counts(MapData& data) {
     data.building_coords = 0;
     data.building_outline_coords = 0;
     data.other_coords = 0;
-    for (int i = 0; i < data.rows; ++i) {
+    for (int i = 0; i < data.rows; ++i)
         for (int j = 0; j < data.cols; ++j) {
             switch (data.type_at(i, j)) {
                 case Type::Building:
@@ -272,151 +364,42 @@ static void update_building_counts(MapData& data) {
                     break;
             }
         }
-    }
 }
 
-/// @brief outline_pathに対して直線の簡略化を行う
-[[maybe_unused]] static void simplify_outline_old(
-    std::vector<Coord>& outline_path) {
-    if (outline_path.size() < 2) return;
-
-    std::set<Coord> vertices {outline_path.front()};
-
-    Coord prev_dir = outline_path.at(1) - outline_path.at(0);
-
-    for (std::size_t i = 0; i < outline_path.size(); ++i) {
-        const Coord dir =
-            outline_path.at((i + 1) % outline_path.size()) - outline_path.at(i);
-        if (dir != prev_dir) vertices.insert(outline_path.at(i));
-        prev_dir = dir;
-    }
-
-    std::vector<Coord> simplified_path;
-
-    for (Coord c : outline_path) {
-        if (vertices.contains(c)) simplified_path.push_back(c);
-    }
-
-    outline_path = std::move(simplified_path);
-}
-
-/// @brief RDPアルゴリズムを再帰的に適用して中間座標を削除する
-static void rdp(Building& building,
-                const std::vector<Coord>& outline_path,
-                std::size_t first,
-                std::size_t last,
-                long double epsilon_squared,
-                const auto& erase) {
-    const Coord begin = outline_path[first];
-    const Coord end = outline_path[last];
-    const long double di = static_cast<long double>(end.i) - begin.i;
-    const long double dj = static_cast<long double>(end.j) - begin.j;
-    const long double length_squared = di * di + dj * dj;
-
-    long double max_distance_squared = -1;
-    std::size_t farthest = first;
-    for (std::size_t i = first + 1; i < last; ++i) {
-        const long double pi =
-            static_cast<long double>(outline_path[i].i) - begin.i;
-        const long double pj =
-            static_cast<long double>(outline_path[i].j) - begin.j;
-        long double distance_squared;
-
-        if (length_squared == 0) {
-            distance_squared = pi * pi + pj * pj;
-        } else {
-            const long double cross = pi * dj - pj * di;
-            distance_squared = cross * cross / length_squared;
-        }
-
-        if (distance_squared > max_distance_squared) {
-            max_distance_squared = distance_squared;
-            farthest = i;
-        }
-    }
-
-    if (max_distance_squared > epsilon_squared) {
-        rdp(building, outline_path, first, farthest, epsilon_squared, erase);
-        rdp(building, outline_path, farthest, last, epsilon_squared, erase);
-    } else {
-        for (std::size_t i = first + 1; i < last; ++i) {
-            erase(outline_path[i]);
-            building.coords.erase(outline_path[i]);
-        }
-    }
-}
-
-/// @brief 輪郭のパスに対してRDPアルゴリズムで削減を行う
-///
-/// @details
-/// 参考:
-/// https://en.wikipedia.org/wiki/Ramer%E2%80%93Douglas%E2%80%93Peucker_algorithm
-[[maybe_unused]] static void simplify_outlines(MapData& data,
-                                               Building& building,
-                                               std::uint32_t epsilon) {
-    for (auto& outline_path : building.outline_paths) {
-        if (outline_path.size() < 3) continue;
-
-        const long double epsilon_squared =
-            static_cast<long double>(epsilon) * epsilon;
-        rdp(building,
-            outline_path,
-            0,
-            outline_path.size() - 1,
-            epsilon_squared,
-            [&](Coord c) {
-                building.coords.erase(c);
-                data.at(c) = std::numeric_limits<double>::quiet_NaN();
-            });
-
-        std::vector<Coord> simplified_path;
-        simplified_path.reserve(outline_path.size());
-        for (Coord c : outline_path) {
-            if (building.coords.contains(c)) simplified_path.push_back(c);
-        }
-        outline_path = std::move(simplified_path);
-    }
-}
-
-/// @brief 建物に対して輪郭追跡と輪郭削減を行う
-void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
+/// @brief 建物に対して建物分割と輪郭追跡を行う
+void process_buildings(MapData& data,
+                       [[maybe_unused]] std::uint32_t level,
+                       bool remove_parent_noise) {
     std::println("建物分割 & 輪郭検出...");
     std::vector<Building> parents = std::move(data.buildings);
     std::vector<Building> buildings;
-
+    std::vector<std::size_t> valid_sub_counts(parents.size());
     for (SubBuilding& sub : split_by_height(parents, data)) {
-        // 無効な候補は親に残す
         if (!prepare_building(data, sub.building)) continue;
+        ++valid_sub_counts[sub.parent];
         erase_coords(parents[sub.parent], sub.building.coords);
         buildings.push_back(std::move(sub.building));
     }
 
-    // 有効な sub building から分離されなかった点は親として残す
-    for (Building& parent : parents) {
+    for (auto [parent_index, parent] : parents | views::enumerate) {
         if (parent.coords.empty()) continue;
-        if (prepare_building(data, parent)) {
-            buildings.push_back(std::move(parent));
-        } else {
+        if (!prepare_building(data, parent)) {
             for (Coord c : parent.coords)
                 data.type_at(c) = Type::Other;
+        } else if (remove_parent_noise
+                   && valid_sub_counts[static_cast<std::size_t>(parent_index)]
+                          > 0
+                   && is_parent_noise(parent, data)) {
+            for (Coord c : parent.coords)
+                data.type_at(c) = Type::Other;
+        } else {
+            buildings.push_back(std::move(parent));
         }
     }
     data.buildings = std::move(buildings);
     update_building_counts(data);
-    //
-    // std::println("輪郭平滑化...");
-    // for (auto& building : data.buildings) {
-    //     for (auto& o : building.outline_paths)
-    //         simplify_outline_old(o);
-    //     // simplify_outlines(data, building, level);
-    // }
 }
 
-/// @brief 各建物の全点に n * n のメディアンフィルターを適用する
-///
-/// @details 中央値は同じ建物に属する有効な点だけから求める。全ての
-/// 中央値を計算してから反映するため、ある点の更新結果が別の点の計算に
-/// 影響することはない。
 void median_filter_buildings(MapData& data, int n) {
     if (n <= 0) return;
     std::println("中央値フィルタ...");

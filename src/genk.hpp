@@ -1,12 +1,12 @@
 #pragma once
 
-#include <vector>
+#include <cmath>
+#include <cstdint>
+#include <iosfwd>
 #include <map>
 #include <set>
 #include <string_view>
-#include <cmath>
-#include <iosfwd>
-#include <cstdint>
+#include <vector>
 
 /// VRMLでの座標を表す
 struct Point {
@@ -40,10 +40,10 @@ struct Building {
 
 /// 点の種類
 enum class Type : uint8_t {
-    Unknown = 0,                // 未知
-    Ground,                     // 地面
-    Building,                   // 建物
-    BuildingOutline,            // 建物(輪郭)
+    Unknown = 0,     // 未知
+    Ground,          // 地面
+    Building,        // 建物
+    BuildingOutline, // 建物(輪郭)
     Other,
 };
 
@@ -97,10 +97,7 @@ struct MapData {
     /// i行j列に対応するPointを取得
     Point point_at(int i, int j) const {
         return Point {
-            static_cast<double>(x) + j,
-            at(i, j),
-            static_cast<double>(z) + i
-        };
+            static_cast<double>(x) + j, at(i, j), static_cast<double>(z) + i};
     }
     Point point_at(Coord c) const { return point_at(c.i, c.j); }
 
@@ -117,12 +114,14 @@ void show_mapdata_types(const MapData& data);
 void show_mapdata_heights(const MapData& data);
 void show_mapdata_buildings(const MapData& data);
 std::map<int, int> calc_frequency(const std::vector<double>& heights,
-                                   int width = 5);
+                                  int width = 5);
 void log_warning(std::string_view message);
 
 /* ----- building ----- */
 
-void process_buildings(MapData& data, std::uint32_t level);
+void process_buildings(MapData& data,
+                       std::uint32_t level,
+                       bool remove_parent_noise = false);
 void median_filter_buildings(MapData& data, int n);
 
 /* ----- other ----- */

@@ -1,22 +1,23 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
-#include <iosfwd>
-#include <functional>
 #include <filesystem>
-#include <utility>
-#include <string_view>
+#include <functional>
+#include <iosfwd>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 
 struct Option {
-    std::vector<std::string> input_files;           // 入力ファイル
-    std::optional<std::string> input_dir;           // 入力ディレクトリ
-    std::filesystem::path output_file;              // 出力ファイル
-    bool append = false;                            // 出力する際にファイルを上書きするのではなく追加する
-    
+    std::vector<std::string> input_files; // 入力ファイル
+    std::optional<std::string> input_dir; // 入力ディレクトリ
+    std::filesystem::path output_file;    // 出力ファイル
+    bool append = false; // 出力する際にファイルを上書きするのではなく追加する
+
     bool other = false;
-    
+    bool remove_building_noise = false;
+
     double smooth_ground_threshold = 0.15;
     int smooth_ground_block = 64;
     double smooth_building_threshold = 0.15;
@@ -32,7 +33,8 @@ struct Option {
     bool minecraft = false;
 
     std::ofstream open_output_file() const;
-    std::pair<std::ofstream, std::string> open_output_file_suffix(std::string_view suffix) const;
+    std::pair<std::ofstream, std::string> open_output_file_suffix(
+        std::string_view suffix) const;
 };
 
 Option parse_args(int argc, const char** argv);
