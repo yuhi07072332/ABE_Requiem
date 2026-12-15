@@ -1103,6 +1103,11 @@ static void write_main_vrml(std::ostream& out,
                             std::string_view building_filename,
                             const VrmlConfig& config) {
     constexpr std::string_view MAIN_VRML = R"({0}
+Viewpoint {{
+    position {4} {5} {6}
+    orientation 1 0 0 -0.51
+}}
+
 NavigationInfo {{
     type ["FLY", "EXAMINE", "WALK", "ANY"]
     speed 100
@@ -1145,12 +1150,19 @@ DirectionalLight {{
 }})";
 
     const bool use_custom_light = config.light || config.sun;
+    Point init_pos = data.point_at(
+        data.rows - 1,
+        data.cols / 2
+    );
     std::print(out,
                MAIN_VRML,
                VRML_HEADER,
                ground_filename,
                building_filename,
-               use_custom_light ? "FALSE" : "TRUE");
+               use_custom_light ? "FALSE" : "TRUE",
+               init_pos.x,
+               500,
+               init_pos.z + 500);
 
     if (config.sun) {
         std::println(out, NIGHT_FALLBACK_BACKGROUND);
