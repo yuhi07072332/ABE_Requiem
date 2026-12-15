@@ -90,6 +90,7 @@ static void mark_outline(MapData& data, Building& building) {
 static bool is_valid(const Building& building) {
     const int rows = building.bottom_right.i - building.top_left.i + 1;
     const int cols = building.bottom_right.j - building.top_left.j + 1;
+
     return building.has_inner && rows > 2 && cols > 2
            && building.coords.size() >= 10 && !building.outline_paths.empty();
 }
