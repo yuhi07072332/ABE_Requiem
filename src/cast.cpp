@@ -113,7 +113,10 @@ static std::optional<std::string> load_wrl_body(const std::filesystem::path& pat
 }
 
 /// 地面と建物の両方が出力されるメインVRMLストリームに人物を配置する
+/// 人物専用のVRMLストリームに人物を配置する
 void export_casts(std::ostream& out, const MapData& data) {
+    std::println(out, "#VRML V2.0 utf8");
+
     constexpr std::string_view TRANSFORM_HEADER = R"(
 Transform {{
     translation {0:.3f} {1:.3f} {2:.3f}

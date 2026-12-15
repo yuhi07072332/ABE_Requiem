@@ -1,4 +1,4 @@
-#include <cstdlib>
+﻿#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -125,6 +125,8 @@ void all(const Option& opt) {
         opt.open_output_file_suffix("_ground");
     auto [out_building, out_building_filename] =
         opt.open_output_file_suffix("_building");
+    auto [out_cast, out_cast_filename] =
+        opt.open_output_file_suffix("_cast");
 
     export_vrml(data,
                 out,
@@ -132,6 +134,8 @@ void all(const Option& opt) {
                 out_ground_filename,
                 out_building,
                 out_building_filename,
+                out_cast,
+                out_cast_filename,
                 VrmlConfig {
                     .building_names = opt.building_names,
                     .other = opt.other,
@@ -144,11 +148,12 @@ void all(const Option& opt) {
                     .minecraft = opt.minecraft,
                 });
 
-    std::println("{} {}, {}, {}に出力しました",
+    std::println("{} {}, {}, {}, {}に出力しました",
                  "完了" | deco::fg(deco::bright_green) | deco::bold,
                  opt.output_file.string(),
                  out_ground_filename,
-                 out_building_filename);
+                 out_building_filename,
+                 out_cast_filename);
 }
 
 void dry_run(const Option& opt) {

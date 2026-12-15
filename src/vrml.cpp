@@ -1101,13 +1101,14 @@ static void write_main_vrml(std::ostream& out,
                             const MapData& data,
                             std::string_view ground_filename,
                             std::string_view building_filename,
+                            std::string_view cast_filename,
                             const VrmlConfig& config) {
     constexpr std::string_view MAIN_VRML = R"({0}
 NavigationInfo {{
     type ["FLY", "EXAMINE", "WALK", "ANY"]
     speed 100
     visibilityLimit 0
-    headlight {3}
+    headlight {4}
 }}
 
 Inline {{
@@ -1116,6 +1117,10 @@ Inline {{
 
 Inline {{
     url "{2}"
+}}
+
+Inline {{
+    url "{3}"
 }}
 )";
 
@@ -1150,6 +1155,7 @@ DirectionalLight {{
                VRML_HEADER,
                ground_filename,
                building_filename,
+               cast_filename,
                use_custom_light ? "FALSE" : "TRUE");
 
     if (config.sun) {
@@ -1176,8 +1182,15 @@ void export_vrml(const MapData& data,
                  std::string_view out_ground_filename,
                  std::ostream& out_building,
                  std::string_view out_building_filename,
+                 std::ostream& out_cast,
+                 std::string_view out_cast_filename,
                  const VrmlConfig& config) {
-    write_main_vrml(out, data, out_ground_filename, out_building_filename, config);
+    write_main_vrml(out,
+                    data,
+                    out_ground_filename,
+                    out_building_filename,
+                    out_cast_filename,
+                    config);
     write_ground_vrml(out_ground, data, config.colorful_buildings);
 
     std::println("地面出力完了");
@@ -1196,5 +1209,5 @@ void export_vrml(const MapData& data,
         std::println("建物名出力完了");
     }
 
-    export_casts(out, data);
+    export_casts(out_cast, data);
 }
