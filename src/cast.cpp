@@ -28,7 +28,7 @@ static const std::array<CastConfig, 5> CAST_LIST = {{
     {
         .wrl_path   = "Chuoji1124.wrl",
         .x          = -7416,
-        .y          = std::nullopt, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
+        .y          = 43, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
         .z          = -32990,
         .rotation_y = 0.0,
         .scale      = 120.0,
@@ -44,17 +44,17 @@ static const std::array<CastConfig, 5> CAST_LIST = {{
     {
         .wrl_path   = "1627_S.wrl",
         .x          = -7130,
-        .y          = std::nullopt,
+        .y          = 20,
         .z          = -32820,
         .rotation_y = 0.0,
         .scale      = 20.0,
     },
     {
         .wrl_path   = "1629_M.wrl",
-        .x          = -7078,
+        .x          = -7066,
         .y          = std::nullopt,
-        .z          = -32915,
-        .rotation_y = 0.0,
+        .z          = -32923,
+        .rotation_y = 5.9,
         .scale      = 20.0,
     },
     {
@@ -62,7 +62,7 @@ static const std::array<CastConfig, 5> CAST_LIST = {{
         .x          = -7078,
         .y          = std::nullopt,
         .z          = -32900,
-        .rotation_y = 0.0,
+        .rotation_y = 2.7,
         .scale      = 20.0,
     },
 }};
