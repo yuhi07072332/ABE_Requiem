@@ -743,7 +743,7 @@ static void write_building_names(const MapData& data, std::ostream& out) {
 
             // read_map() が入力データの z 軸を反転するため、CSV の z 座標を
             // MapData の行番号へ変換する
-            const Coord coord {data.rows - 1 - (source_z - data.z), x - data.x};
+            const Coord coord {(-source_z - data.z), x - data.x};
             if (!data.contains(coord)) continue;
 
             const auto height = nearest_height(data, coord);
