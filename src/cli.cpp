@@ -110,10 +110,11 @@ Option parse_args(int argc, const char** argv) {
     parser.add_argument("--other").flag().store_into(opt.other).help(
         "Otherを処理し出力");
 
-    parser.add_argument("--remove-building-noise")
-        .flag()
+    parser.add_argument("--no-remove-building-noise")
+        .default_value(true)
+        .implicit_value(false)
         .store_into(opt.remove_building_noise)
-        .help("建物周辺のノイズを削減する");
+        .help("建物周辺のノイズ削減を無効にする");
 
     parser.add_argument("--smooth-ground")
         .store_into(opt.smooth_ground_threshold)
@@ -143,7 +144,7 @@ Option parse_args(int argc, const char** argv) {
     parser.add_argument("--median-filter")
         .store_into(opt.median_filter)
         .metavar("<N>")
-        .help("建物に対しN * Nの中央値フィルタを適用");
+        .help("建物に対しN * Nの中央値フィルタを適用[デフォルト=3]");
 
     parser.add_argument("--emphasize-outline")
         .flag()
@@ -155,13 +156,17 @@ Option parse_args(int argc, const char** argv) {
         .help("建物をカラフルにして出力")
         .store_into(opt.colorful_buildings);
 
-    parser.add_argument("--building-names")
-        .flag()
+    parser.add_argument("--no-building-names")
+        .default_value(true)
+        .implicit_value(false)
         .store_into(opt.building_names)
-        .help("建物名ラベルを出力する");
+        .help("建物名ラベルの出力を無効にする");
 
-    parser.add_argument("--light").flag().store_into(opt.light).help(
-        "光源を追加する");
+    parser.add_argument("--no-light")
+        .default_value(true)
+        .implicit_value(false)
+        .store_into(opt.light)
+        .help("光源の追加を無効にする");
 
     parser.add_argument("--shadows")
         .flag()

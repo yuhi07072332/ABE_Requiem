@@ -335,7 +335,7 @@ static bool is_parent_noise(const Building& building,
                             std::optional<double> sub_maximum_height,
                             const MapData& data) {
     constexpr double MIN_HEIGHT_VARIANCE = 4.0;
-    constexpr double MAX_HEIGHT_ABOVE_SUB = 8.0;
+    constexpr double MAX_HEIGHT_ABOVE_SUB = 10.0;
 
     const auto building_maximum_height = maximum_height(building, data);
     if (!building_maximum_height || !sub_maximum_height) return false;
@@ -434,7 +434,7 @@ void process_buildings(MapData& data,
 
 void median_filter_buildings(MapData& data, int n) {
     if (n <= 0) return;
-    std::println("中央値フィルタ...");
+    std::println("中央値フィルタ({0} * {0})...", n);
 
     const int before_center = n / 2;
     const int after_center = n - before_center;

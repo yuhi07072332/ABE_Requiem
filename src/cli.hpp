@@ -16,19 +16,19 @@ struct Option {
     bool append = false; // 出力する際にファイルを上書きするのではなく追加する
 
     bool other = false;
-    bool remove_building_noise = false;
+    bool remove_building_noise = true;
 
     double smooth_ground_threshold = 0.15;
     int smooth_ground_block = 64;
     double smooth_building_threshold = 0.15;
     int smooth_building_block = 16;
-    int median_filter = 0;
+    int median_filter = 3;
 
     std::uint32_t smooth_outline = 1;
     bool colorful_buildings = false;
     bool building_names = true;
     bool shadows = false;
-    bool light = false;
+    bool light = true;
     bool emphasize_outline = false;
     bool minecraft = false;
 
