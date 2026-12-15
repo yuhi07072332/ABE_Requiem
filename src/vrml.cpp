@@ -976,6 +976,9 @@ DEF DayClock TimeSensor {{
                  cycle_interval);
 
     constexpr int STEPS = 32;
+    constexpr double START_HOUR = 8.0;
+    constexpr double OFFSET = 2.0 * std::numbers::pi * (START_HOUR - 6.0) / 24.0;
+
     std::string keys;
     std::string sun_positions;
     std::string light_directions;
@@ -987,7 +990,7 @@ DEF DayClock TimeSensor {{
 
     for (int k = 0; k <= STEPS; ++k) {
         const double frac = static_cast<double>(k) / STEPS;
-        const double theta = 2.0 * std::numbers::pi * frac;
+        const double theta = 2.0 * std::numbers::pi * frac + OFFSET;
         const double cos_t = std::cos(theta);
         const double sin_t = std::sin(theta);
 
