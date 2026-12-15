@@ -27,41 +27,41 @@ struct CastConfig {
 static const std::array<CastConfig, 5> CAST_LIST = {{
     {
         .wrl_path   = "Chuoji1124.wrl",
-        .x          = -6130,
+        .x          = -7416,
         .y          = std::nullopt, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
-        .z          = -35875,
+        .z          = -32990,
         .rotation_y = 0.0,
         .scale      = 120.0,
     },
     {
         .wrl_path   = "1628_K.wrl",
-        .x          = -6000,
-        .y          = std::nullopt, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
-        .z          = -36000,
-        .rotation_y = 0.0,
+        .x          = -7130,
+        .y          = 35, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
+        .z          = -32790,
+        .rotation_y = 3.14,
         .scale      = 20.0,
     },
     {
         .wrl_path   = "1627_S.wrl",
-        .x          = -6000,
+        .x          = -7130,
         .y          = std::nullopt,
-        .z          = -35900,
+        .z          = -32820,
         .rotation_y = 0.0,
         .scale      = 20.0,
     },
     {
         .wrl_path   = "1629_M.wrl",
-        .x          = -6000,
+        .x          = -7078,
         .y          = std::nullopt,
-        .z          = -35800,
+        .z          = -32915,
         .rotation_y = 0.0,
         .scale      = 20.0,
     },
     {
         .wrl_path   = "1630_Y.wrl",
-        .x          = -6000,
+        .x          = -7078,
         .y          = std::nullopt,
-        .z          = -35700,
+        .z          = -32900,
         .rotation_y = 0.0,
         .scale      = 20.0,
     },
