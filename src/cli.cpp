@@ -113,7 +113,7 @@ Option parse_args(int argc, const char** argv) {
     parser.add_argument("--no-remove-building-noise")
         .default_value(true)
         .implicit_value(false)
-        .store_into(opt.remove_building_noise)
+        .action([&](const auto&) { opt.remove_building_noise = false; })
         .help("建物周辺のノイズ削減を無効にする");
 
     parser.add_argument("--smooth-ground")
@@ -159,13 +159,13 @@ Option parse_args(int argc, const char** argv) {
     parser.add_argument("--no-building-names")
         .default_value(true)
         .implicit_value(false)
-        .store_into(opt.building_names)
+        .action([&](const auto&) { opt.building_names = false; })
         .help("建物名ラベルの出力を無効にする");
 
     parser.add_argument("--no-light")
         .default_value(true)
         .implicit_value(false)
-        .store_into(opt.light)
+        .action([&](const auto&) { opt.light = false; })
         .help("光源の追加を無効にする");
 
     parser.add_argument("--shadows")
