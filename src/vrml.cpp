@@ -92,9 +92,11 @@ struct IndexedFaceSet {
     std::string diffuse_color;
     std::vector<Point> vertices;
     std::vector<int64_t> faces;
+    bool solid;
 
-    IndexedFaceSet(std::string diffuse_color)
-        : diffuse_color(std::move(diffuse_color)) {}
+    IndexedFaceSet(std::string diffuse_color, bool solid = true)
+        : diffuse_color(std::move(diffuse_color)),
+          solid(solid) {}
 
     void write_to(std::ostream& os) {
         constexpr std::string_view FMT1 = R"(
@@ -105,6 +107,7 @@ Shape {{
         }}
     }}
     geometry IndexedFaceSet {{
+        solid {1}
         coord Coordinate {{
             point [
 )";
@@ -121,7 +124,7 @@ Shape {{
 }}
 )";
 
-        std::print(os, FMT1, diffuse_color);
+        std::print(os, FMT1, diffuse_color, solid ? "TRUE" : "FALSE");
 
         for (Point p : vertices) {
             std::println(os, "{} {} {}", p.x, p.y, p.z);
@@ -278,9 +281,19 @@ static void add_building_top(IndexedFaceSet& ifs,
     }
 
     for (const auto& tri : cdt.triangles) {
-        ifs.faces.push_back(tri.vertices[2] + offset);
-        ifs.faces.push_back(tri.vertices[1] + offset);
-        ifs.faces.push_back(tri.vertices[0] + offset);
+        std::array<int64_t, 3> face = {
+            static_cast<int64_t>(tri.vertices[0] + offset),
+            static_cast<int64_t>(tri.vertices[1] + offset),
+            static_cast<int64_t>(tri.vertices[2] + offset),
+        };
+        const Point& a = ifs.vertices[face[0]];
+        const Point& b = ifs.vertices[face[1]];
+        const Point& c = ifs.vertices[face[2]];
+        const double normal_y =
+            (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z);
+        if (normal_y < 0) std::swap(face[1], face[2]);
+
+        ifs.faces.append_range(face);
         ifs.faces.push_back(-1);
     }
 }
@@ -419,8 +432,8 @@ static void write_colorful_building_surfaces(std::ostream& out,
                                              const MapData& data) {
     for (const auto& [i, building] : data.buildings | views::enumerate) {
         const std::string color = building_color(i);
-        IndexedFaceSet top_ifs {color};
-        IndexedFaceSet wall_ifs {color};
+        IndexedFaceSet top_ifs {color, false};
+        IndexedFaceSet wall_ifs {color, false};
         add_building_top(top_ifs, data, building);
         add_building_wall(wall_ifs, data, building);
         top_ifs.write_to(out);
@@ -433,8 +446,8 @@ static void write_building_surfaces(std::ostream& out,
                                     bool emphasize_outline) {
     const std::string_view wall_color =
         emphasize_outline ? OUTLINE_COLOR : BUILDING_COLOR;
-    IndexedFaceSet top_ifs {std::string(BUILDING_COLOR)};
-    IndexedFaceSet wall_ifs {std::string(wall_color)};
+    IndexedFaceSet top_ifs {std::string(BUILDING_COLOR), false};
+    IndexedFaceSet wall_ifs {std::string(wall_color), false};
     for (const auto& building : data.buildings) {
         add_building_top(top_ifs, data, building);
         add_building_wall(wall_ifs, data, building);
@@ -1129,11 +1142,6 @@ DirectionalLight {{
     ambientIntensity 0.3       # 環境光の強さ（影になる部分の明るさ）
     on TRUE                    # 光源のオン/オフ
     shadows {}                 # 影描画
-
-    defaultShadowMap GeneratedShadowMap {{
-        size 2048
-        update "NEXT_FRAME_ONLY"
-    }}
 }})";
 
     const bool use_custom_light = config.light || config.sun;
