@@ -10,6 +10,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <numeric>
 #include <optional>
 #include <ostream>
@@ -769,10 +770,335 @@ static void write_building_names(const MapData& data, std::ostream& out) {
 }
 
 // ╔═════════════════════════════════════════════════════════╗
+// ║                   太陽・昼夜サイクル                    ║
+// ╚═════════════════════════════════════════════════════════╝
+
+namespace {
+
+struct Rgb {
+    double r, g, b;
+};
+
+constexpr Rgb lerp_rgb(Rgb a, Rgb b, double t) {
+    return {
+        a.r + (b.r - a.r) * t,
+        a.g + (b.g - a.g) * t,
+        a.b + (b.b - a.b) * t,
+    };
+}
+
+constexpr double lerp_scalar(double a, double b, double t) {
+    return a + (b - a) * t;
+}
+
+/// 太陽の高度 h = sin(theta) (-1.0 ~ 1.0) に応じた昼夜パラメータを返す
+struct DayNightState {
+    double intensity;
+    double ambient_intensity;
+    Rgb light_color;
+    Rgb sun_color;
+    Rgb sky_color;
+};
+
+DayNightState evaluate_day_night(double h) {
+    constexpr Rgb SUNRISE_LIGHT {1.0, 0.55, 0.30};
+    constexpr Rgb DAY_LIGHT {1.0, 0.98, 0.90};
+    constexpr Rgb NIGHT_LIGHT {0.55, 0.65, 0.90};
+
+    constexpr Rgb SUNRISE_SUN {1.0, 0.45, 0.15};
+    constexpr Rgb DAY_SUN {1.0, 0.95, 0.65};
+
+    constexpr Rgb HORIZON_SKY {0.90, 0.48, 0.30};
+    constexpr Rgb DAY_SKY {0.35, 0.68, 1.0};
+    constexpr Rgb TWILIGHT_SKY {0.20, 0.22, 0.45};
+    constexpr Rgb NIGHT_SKY {0.07, 0.11, 0.24};
+
+    if (h >= 0.0) {
+        const double day_t = std::clamp(h / 0.28, 0.0, 1.0);
+        return {
+            .intensity = lerp_scalar(0.35, 1.0, day_t),
+            .ambient_intensity = lerp_scalar(0.22, 0.35, day_t),
+            .light_color = lerp_rgb(SUNRISE_LIGHT, DAY_LIGHT, day_t),
+            .sun_color = lerp_rgb(SUNRISE_SUN, DAY_SUN, day_t),
+            .sky_color = lerp_rgb(HORIZON_SKY, DAY_SKY, day_t),
+        };
+    }
+
+    // 薄暮〜夜間 (h < 0): 月明かり相当の明るさを確保する
+    const double sun_fade = std::clamp(-h / 0.15, 0.0, 1.0);
+    const double night_t = std::clamp(-h / 0.25, 0.0, 1.0);
+    Rgb sky = NIGHT_SKY;
+    if (-h < 0.12) {
+        sky = lerp_rgb(HORIZON_SKY, TWILIGHT_SKY, -h / 0.12);
+    } else if (-h < 0.25) {
+        sky = lerp_rgb(TWILIGHT_SKY, NIGHT_SKY, (-h - 0.12) / 0.13);
+    }
+
+    return {
+        .intensity = lerp_scalar(0.35, 0.28, sun_fade),
+        .ambient_intensity = lerp_scalar(0.22, 0.28, night_t),
+        .light_color = lerp_rgb(SUNRISE_LIGHT, NIGHT_LIGHT, night_t),
+        .sun_color = SUNRISE_SUN,
+        .sky_color = sky,
+    };
+}
+
+} // namespace
+
+static void write_sky_dome(std::ostream& out,
+                           double center_x,
+                           double center_z,
+                           double radius) {
+    constexpr int RINGS = 16;
+    constexpr int SEGMENTS = 24;
+
+    std::println(out, R"(
+Transform {{
+    translation {0:.2f} 0 {1:.2f}
+    children [
+        Shape {{
+            appearance Appearance {{
+                shadowCaster FALSE
+                material DEF SkyMaterial Material {{
+                    diffuseColor 0 0 0
+                    emissiveColor 0.35 0.68 1.0
+                }}
+            }}
+            geometry IndexedFaceSet {{
+                solid FALSE
+                coord Coordinate {{
+                    point [)",
+                 center_x,
+                 center_z);
+
+    for (int r = 0; r <= RINGS; ++r) {
+        const double phi = std::numbers::pi * static_cast<double>(r) / RINGS;
+        const double y = radius * std::cos(phi);
+        const double ring_r = radius * std::sin(phi);
+        for (int s = 0; s < SEGMENTS; ++s) {
+            const double theta =
+                2.0 * std::numbers::pi * static_cast<double>(s) / SEGMENTS;
+            const double x = ring_r * std::cos(theta);
+            const double z = ring_r * std::sin(theta);
+            std::println(out, "                        {:.2f} {:.2f} {:.2f}", x, y, z);
+        }
+    }
+
+    std::println(out, R"(                    ]
+                }}
+                coordIndex [)");
+
+    for (int r = 0; r < RINGS; ++r) {
+        for (int s = 0; s < SEGMENTS; ++s) {
+            const int next_s = (s + 1) % SEGMENTS;
+            const int a = r * SEGMENTS + s;
+            const int b = (r + 1) * SEGMENTS + s;
+            const int c = (r + 1) * SEGMENTS + next_s;
+            const int d = r * SEGMENTS + next_s;
+            std::println(out, "                    {}, {}, {}, {}, -1,", a, b, c, d);
+        }
+    }
+
+    std::println(out, R"(                ]
+            }}
+        }}
+    ]
+}})");
+}
+
+static void write_sun_and_day_night(std::ostream& out,
+                                    const MapData& data,
+                                    const VrmlConfig& config) {
+    const double center_x = data.x + data.cols * 0.5;
+    const double center_z = data.z + data.rows * 0.5;
+    const double map_span = static_cast<double>(std::max(data.cols, data.rows));
+    const double orbit_radius = std::max(900.0, map_span * 1.15);
+    const double sky_radius = orbit_radius * 1.25;
+    const double sun_radius = orbit_radius * 0.04;
+    const double cycle_interval = std::max(1.0, config.day_duration);
+
+    write_sky_dome(out, center_x, center_z, sky_radius);
+
+    std::println(out, R"(
+DEF SunTransform Transform {{
+    translation {0:.2f} 0.00 {1:.2f}
+    children [
+        Shape {{
+            appearance Appearance {{
+                shadowCaster FALSE
+                material DEF SunMaterial Material {{
+                    diffuseColor 0 0 0
+                    emissiveColor 1.0 0.92 0.5
+                }}
+            }}
+            geometry Sphere {{
+                radius {2:.2f}
+            }}
+        }}
+    ]
+}})",
+                 center_x + orbit_radius,
+                 center_z,
+                 sun_radius);
+
+    if (config.shadows) {
+        std::println(out, R"(
+DEF SunLight DirectionalLight {{
+    direction -1.0 -0.1 0.0
+    color 1.0 0.98 0.9
+    intensity 1.0
+    ambientIntensity 0.3
+    on TRUE
+    shadows TRUE
+
+    defaultShadowMap GeneratedShadowMap {{
+        size 2048
+        update "ALWAYS"
+    }}
+}})");
+    } else {
+        std::println(out, R"(
+DEF SunLight DirectionalLight {{
+    direction -1.0 -0.1 0.0
+    color 1.0 0.98 0.9
+    intensity 1.0
+    ambientIntensity 0.3
+    on TRUE
+    shadows FALSE
+}})");
+    }
+
+    std::println(out, R"(
+DEF DayClock TimeSensor {{
+    cycleInterval {0:.2f}
+    loop TRUE
+}})",
+                 cycle_interval);
+
+    constexpr int STEPS = 32;
+    std::string keys;
+    std::string sun_positions;
+    std::string light_directions;
+    std::string intensities;
+    std::string ambient_intensities;
+    std::string light_colors;
+    std::string sun_colors;
+    std::string sky_colors;
+
+    for (int k = 0; k <= STEPS; ++k) {
+        const double frac = static_cast<double>(k) / STEPS;
+        const double theta = 2.0 * std::numbers::pi * frac;
+        const double cos_t = std::cos(theta);
+        const double sin_t = std::sin(theta);
+
+        const double sun_x = center_x + orbit_radius * cos_t;
+        const double sun_y = orbit_radius * sin_t;
+        const double sun_z = center_z - orbit_radius * 0.25 * sin_t;
+
+        // 太陽光は太陽からマップ中心へ向かう。夜間も月明かりとして上空から照らす
+        double dir_x = -cos_t;
+        double dir_y = (sin_t >= 0.0)
+                           ? std::min(-0.05, -sin_t)
+                           : (-0.05 + 0.35 * sin_t);
+        double dir_z = 0.25 * sin_t;
+        const double len = std::sqrt(dir_x * dir_x + dir_y * dir_y + dir_z * dir_z);
+        dir_x /= len;
+        dir_y /= len;
+        dir_z /= len;
+
+        const DayNightState state = evaluate_day_night(sin_t);
+
+        keys += std::format("{:.4f}, ", frac);
+        sun_positions += std::format("{:.2f} {:.2f} {:.2f}, ", sun_x, sun_y, sun_z);
+        light_directions += std::format("{:.4f} {:.4f} {:.4f}, ", dir_x, dir_y, dir_z);
+        intensities += std::format("{:.3f}, ", state.intensity);
+        ambient_intensities += std::format("{:.3f}, ", state.ambient_intensity);
+        light_colors += std::format("{:.3f} {:.3f} {:.3f}, ",
+                                    state.light_color.r,
+                                    state.light_color.g,
+                                    state.light_color.b);
+        sun_colors += std::format("{:.3f} {:.3f} {:.3f}, ",
+                                  state.sun_color.r,
+                                  state.sun_color.g,
+                                  state.sun_color.b);
+        sky_colors += std::format("{:.3f} {:.3f} {:.3f}, ",
+                                  state.sky_color.r,
+                                  state.sky_color.g,
+                                  state.sky_color.b);
+    }
+
+    std::println(out, R"(
+DEF SunPosInterp PositionInterpolator {{
+    key [ {0} ]
+    keyValue [ {1} ]
+}}
+
+DEF SunDirInterp PositionInterpolator {{
+    key [ {0} ]
+    keyValue [ {2} ]
+}}
+
+DEF SunIntensityInterp ScalarInterpolator {{
+    key [ {0} ]
+    keyValue [ {3} ]
+}}
+
+DEF SunAmbientInterp ScalarInterpolator {{
+    key [ {0} ]
+    keyValue [ {4} ]
+}}
+
+DEF SunLightColorInterp ColorInterpolator {{
+    key [ {0} ]
+    keyValue [ {5} ]
+}}
+
+DEF SunMaterialColorInterp ColorInterpolator {{
+    key [ {0} ]
+    keyValue [ {6} ]
+}}
+
+DEF SkyColorInterp ColorInterpolator {{
+    key [ {0} ]
+    keyValue [ {7} ]
+}}
+
+ROUTE DayClock.fraction_changed TO SunPosInterp.set_fraction
+ROUTE SunPosInterp.value_changed TO SunTransform.set_translation
+
+ROUTE DayClock.fraction_changed TO SunDirInterp.set_fraction
+ROUTE SunDirInterp.value_changed TO SunLight.set_direction
+
+ROUTE DayClock.fraction_changed TO SunIntensityInterp.set_fraction
+ROUTE SunIntensityInterp.value_changed TO SunLight.set_intensity
+
+ROUTE DayClock.fraction_changed TO SunAmbientInterp.set_fraction
+ROUTE SunAmbientInterp.value_changed TO SunLight.set_ambientIntensity
+
+ROUTE DayClock.fraction_changed TO SunLightColorInterp.set_fraction
+ROUTE SunLightColorInterp.value_changed TO SunLight.set_color
+
+ROUTE DayClock.fraction_changed TO SunMaterialColorInterp.set_fraction
+ROUTE SunMaterialColorInterp.value_changed TO SunMaterial.set_emissiveColor
+
+ROUTE DayClock.fraction_changed TO SkyColorInterp.set_fraction
+ROUTE SkyColorInterp.value_changed TO SkyMaterial.set_emissiveColor)",
+                 keys,
+                 sun_positions,
+                 light_directions,
+                 intensities,
+                 ambient_intensities,
+                 light_colors,
+                 sun_colors,
+                 sky_colors);
+}
+
+// ╔═════════════════════════════════════════════════════════╗
 // ║                       メイン出力                        ║
 // ╚═════════════════════════════════════════════════════════╝
 
 static void write_main_vrml(std::ostream& out,
+                            const MapData& data,
                             std::string_view ground_filename,
                             std::string_view building_filename,
                             const VrmlConfig& config) {
@@ -780,6 +1106,7 @@ static void write_main_vrml(std::ostream& out,
 NavigationInfo {{
     type ["FLY", "EXAMINE", "WALK", "ANY"]
     speed 100
+    visibilityLimit 0
     headlight {3}
 }}
 
@@ -802,6 +1129,11 @@ Background {{
     skyAngle [ 0.8, 1.57 ]  # 上から順に色が切り替わる角度（ラジアン）
 }})";
 
+    constexpr std::string_view NIGHT_FALLBACK_BACKGROUND = R"(
+Background {{
+    skyColor [ 0.07 0.11 0.24 ]
+}})";
+
     constexpr std::string_view LIGHT = R"(
 DirectionalLight {{
     direction -0 -1.0 -0   # 光が進む方向（斜め上から地面へ向かうベクトル）
@@ -812,17 +1144,22 @@ DirectionalLight {{
     shadows {}                 # 影描画
 }})";
 
+    const bool use_custom_light = config.light || config.sun;
     std::print(out,
                MAIN_VRML,
                VRML_HEADER,
                ground_filename,
                building_filename,
-               config.light ? "FALSE" : "TRUE");
+               use_custom_light ? "FALSE" : "TRUE");
 
-    std::println(out, BACKGROUND);
-
-    if (config.light) {
-        std::println(out, LIGHT, config.shadows ? "TRUE" : "FALSE");
+    if (config.sun) {
+        std::println(out, NIGHT_FALLBACK_BACKGROUND);
+        write_sun_and_day_night(out, data, config);
+    } else {
+        std::println(out, BACKGROUND);
+        if (config.light) {
+            std::println(out, LIGHT, config.shadows ? "TRUE" : "FALSE");
+        }
     }
 }
 
@@ -840,7 +1177,7 @@ void export_vrml(const MapData& data,
                  std::ostream& out_building,
                  std::string_view out_building_filename,
                  const VrmlConfig& config) {
-    write_main_vrml(out, out_ground_filename, out_building_filename, config);
+    write_main_vrml(out, data, out_ground_filename, out_building_filename, config);
     write_ground_vrml(out_ground, data, config.colorful_buildings);
 
     std::println("地面出力完了");

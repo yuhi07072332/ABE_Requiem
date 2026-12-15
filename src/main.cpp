@@ -1,4 +1,4 @@
-﻿#include <cstdlib>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -137,6 +137,8 @@ void all(const Option& opt) {
                     .other = opt.other,
                     .light = opt.light,
                     .shadows = opt.shadows,
+                    .sun = opt.sun,
+                    .day_duration = opt.day_duration,
                     .colorful_buildings = opt.colorful_buildings,
                     .emphasize_outline = opt.emphasize_outline,
                     .minecraft = opt.minecraft,

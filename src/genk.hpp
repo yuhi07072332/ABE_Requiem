@@ -145,6 +145,8 @@ struct VrmlConfig {
     bool other;
     bool light;
     bool shadows;
+    bool sun;
+    double day_duration;
     bool colorful_buildings;
     bool emphasize_outline;
     bool minecraft;
