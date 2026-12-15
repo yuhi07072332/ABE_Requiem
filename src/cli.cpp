@@ -49,8 +49,7 @@ static void print_help() {
     std::println("./genk {} {} {}",
                  "[オプション...]" | deco::dim,
                  "<コマンド>" | placeholder,
-                 "<地図データファイル...>"
-                     | placeholder);
+                 "<地図データファイル...>" | placeholder);
     std::println("./genk {} {} {}",
                  "[オプション...]" | deco::dim,
                  "<コマンド>" | placeholder,
@@ -64,13 +63,13 @@ static void print_help() {
 
     std::println("{}", "オプション\n" | title);
     for (const auto& [name, metavar, help] : optional_arguments) {
-        std::string arg = std::format("{} {}",
-                                      name | highlight,
-                                      (metavar.empty() ? "" : metavar + " ") | placeholder);
+        std::string arg =
+            std::format("{} {}",
+                        name | highlight,
+                        (metavar.empty() ? "" : metavar + " ") | placeholder);
 
         std::println("{:<50}  {}", arg, help);
     }
-        
 }
 
 static void print_error(std::string_view msg) {
@@ -95,9 +94,7 @@ Option parse_args(int argc, const char** argv) {
     parser.add_argument("-d", "--directory")
         .metavar("<DIRECTORY>")
         .help("指定されたディレクトリのすべての*.datを読み込む")
-        .action([&](const std::string& dir){
-            opt.input_dir = dir;
-        });
+        .action([&](const std::string& dir) { opt.input_dir = dir; });
 
     parser.add_argument("-o")
         .default_value("out.wrl")
@@ -110,10 +107,14 @@ Option parse_args(int argc, const char** argv) {
             }
         });
 
-    parser.add_argument("--other")
-        .flag()
-        .store_into(opt.other)
-        .help("Otherを処理し出力");
+    parser.add_argument("--other").flag().store_into(opt.other).help(
+        "Otherを処理し出力");
+
+    parser.add_argument("--no-remove-building-noise")
+        .default_value(true)
+        .implicit_value(false)
+        .store_into(opt.remove_building_noise)
+        .help("建物周辺のノイズ削減を無効にする");
 
     parser.add_argument("--smooth-ground")
         .store_into(opt.smooth_ground_threshold)
@@ -143,8 +144,7 @@ Option parse_args(int argc, const char** argv) {
     parser.add_argument("--median-filter")
         .store_into(opt.median_filter)
         .metavar("<N>")
-        .help("建物に対しN * Nの中央値フィルタを適用");
-
+        .help("建物に対しN * Nの中央値フィルタを適用[デフォルト=3]");
 
     parser.add_argument("--emphasize-outline")
         .flag()
@@ -155,6 +155,33 @@ Option parse_args(int argc, const char** argv) {
         .flag()
         .help("建物をカラフルにして出力")
         .store_into(opt.colorful_buildings);
+
+    parser.add_argument("--no-building-names")
+        .default_value(true)
+        .implicit_value(false)
+        .store_into(opt.building_names)
+        .help("建物名ラベルの出力を無効にする");
+
+    parser.add_argument("--no-light")
+        .default_value(true)
+        .implicit_value(false)
+        .store_into(opt.light)
+        .help("光源の追加を無効にする");
+
+    parser.add_argument("--shadows")
+        .flag()
+        .store_into(opt.shadows)
+        .help("影を描画する(Castle Model Viewerの拡張機能)");
+
+    parser.add_argument("--sun")
+        .flag()
+        .store_into(opt.sun)
+        .help("太陽・昼夜サイクル・移動する光源を追加する");
+
+    parser.add_argument("--day-duration")
+        .store_into(opt.day_duration)
+        .metavar("<SECONDS>")
+        .help("昼夜サイクルの1日の長さ(秒)[デフォルト=450.0]");
 
     parser.add_argument("--minecraft")
         .flag()
@@ -173,7 +200,6 @@ Option parse_args(int argc, const char** argv) {
             std::exit(0);
         });
 
-
     optional_arguments = parser.optional_arguments();
 
     try {
@@ -187,7 +213,8 @@ Option parse_args(int argc, const char** argv) {
     opt.output_file = std::move(output_filename);
     if (opt.input_dir) {
         if (!opt.input_files.empty()) {
-            print_error("ディレクトリを指定した場合は地図ファイルを指定していけません");
+            print_error(
+                "ディレクトリを指定した場合は地図ファイルを指定していけません");
             print_help();
             throw std::exception();
         }

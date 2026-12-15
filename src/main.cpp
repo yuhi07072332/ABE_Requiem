@@ -1,8 +1,8 @@
-﻿#include <exception>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
 #include <format>
 #include <fstream>
-#include <cstdlib>
-#include <filesystem>
 #include <print>
 #include <string>
 
@@ -22,7 +22,7 @@ void exec_all(MapData& data, const Option& opt) {
     fill_missing(data);
 
     std::println("{}", "建物処理..." | hl);
-    process_buildings(data, opt.smooth_outline);
+    process_buildings(data, opt.smooth_outline, opt.remove_building_noise);
     median_filter_buildings(data, opt.median_filter);
 
     if (opt.other) {
@@ -31,7 +31,8 @@ void exec_all(MapData& data, const Option& opt) {
     }
 
     const int ground_before = data.ground_coords;
-    const int building_before = data.building_coords + data.building_outline_coords;
+    const int building_before =
+        data.building_coords + data.building_outline_coords;
     const int other_before = data.other_coords;
     const int before = ground_before + building_before + other_before;
 
@@ -39,18 +40,21 @@ void exec_all(MapData& data, const Option& opt) {
     smooth_ground(data, opt.smooth_ground_block, opt.smooth_ground_threshold);
 
     std::println("{}", "建物平滑化..." | hl);
-    smooth_buildings(data, opt.smooth_building_block, opt.smooth_building_threshold);
+    smooth_buildings(
+        data, opt.smooth_building_block, opt.smooth_building_threshold);
 
     const int ground_after = data.ground_coords;
-    const int building_after = data.building_coords + data.building_outline_coords;
-    const int other_after = data.other_coords;
+    const int building_after =
+        data.building_coords + data.building_outline_coords;
+    const int other_after = opt.other ? data.other_coords : 0;
     const int after = ground_after + building_after + other_after;
 
     const auto reduction_percent = [](int before, int after) {
         if (before == 0) return 0.0;
         return static_cast<double>(before - after) * 100 / before;
     };
-    const double ground_percent = reduction_percent(ground_before, ground_after);
+    const double ground_percent =
+        reduction_percent(ground_before, ground_after);
     const double building_percent =
         reduction_percent(building_before, building_after);
     const double other_percent = reduction_percent(other_before, other_after);
@@ -88,7 +92,7 @@ void exec_all(MapData& data, const Option& opt) {
 // ┌                                                         ┐
 // │                        コマンド                         │
 // └                                                         ┘
-// NOTE: 
+// NOTE:
 // * コマンド関数は`void()`または`void(const Option& opt)`の形であること
 // * 基本的な流れとして、`read_map(opt.input_files)`でMapDataを読み込み、
 //   `opt.open_output_file()`で出力ファイルへの`std::ofstream`を受け取る
@@ -106,7 +110,8 @@ void gen_points(const Option& opt) {
     std::ofstream ofs = opt.open_output_file();
     export_points(data, ofs);
     std::println("{} に出力しました",
-                 opt.output_file.filename().string() | deco::fg(deco::bright_yellow));
+                 opt.output_file.filename().string()
+                     | deco::fg(deco::bright_yellow));
 }
 
 void all(const Option& opt) {
@@ -128,7 +133,12 @@ void all(const Option& opt) {
                 out_building,
                 out_building_filename,
                 VrmlConfig {
+                    .building_names = opt.building_names,
                     .other = opt.other,
+                    .light = opt.light,
+                    .shadows = opt.shadows,
+                    .sun = opt.sun,
+                    .day_duration = opt.day_duration,
                     .colorful_buildings = opt.colorful_buildings,
                     .emphasize_outline = opt.emphasize_outline,
                     .minecraft = opt.minecraft,
@@ -163,14 +173,13 @@ void show_heights(const Option& opt) {
     show_mapdata_heights(data);
 }
 
-
 void inspect(const Option& opt) {
     // 入力ファイルが指定されていない場合はエラー
     if (opt.input_files.empty())
         throw std::runtime_error("inspect: input file is required");
 
     MapData data = read_map(opt.input_files);
-    
+
     // 元々欠損点だったかどうかを記録する配列
     std::vector<bool> originally_missing(data.rows * data.cols);
     for (int i = 0; i < data.rows; ++i) {
@@ -186,39 +195,40 @@ void inspect(const Option& opt) {
     std::println("{}", "欠損点補間" | hl);
     fill_missing(data);
 
-
     // 一時ファイルにデータを保存
     constexpr const char* temp_file = "inspector_temp.dat";
     {
-        std::ofstream ofs{temp_file};
+        std::ofstream ofs {temp_file};
         std::println(ofs, "MAPDATA 1");
         std::println(ofs, "{} {} {} {}", data.rows, data.cols, data.x, data.z);
         for (int i = 0; i < data.rows; ++i) {
             for (int j = 0; j < data.cols; ++j) {
-                std::println(ofs, "{} {} {}",
+                std::println(ofs,
+                             "{} {} {}",
                              data.at(i, j),
                              static_cast<int>(data.type_at(i, j)),
                              originally_missing[i * data.cols + j] ? 1 : 0);
             }
         }
     }
-    
+
     // アルゴリズムを実行２
     std::println("{}", "建物処理" | hl);
-    process_buildings(data, opt.smooth_outline);
+    process_buildings(data, opt.smooth_outline, opt.remove_building_noise);
     std::println("{}", "地面平滑化" | hl);
     const unsigned int ground_before = data.ground_coords;
     smooth_ground(data, opt.smooth_ground_block, opt.smooth_ground_threshold);
     const unsigned int ground_erased = ground_before - data.ground_coords;
 
     std::println("{}", "建物平滑化" | hl);
-    const unsigned int building_before = data.building_coords 
-        + data.building_outline_coords;
-    smooth_buildings(data, opt.smooth_ground_block, opt.smooth_building_threshold);
-    const unsigned int building_erased = building_before 
-        - (data.building_coords + data.building_outline_coords);
+    const unsigned int building_before =
+        data.building_coords + data.building_outline_coords;
+    smooth_buildings(
+        data, opt.smooth_ground_block, opt.smooth_building_threshold);
+    const unsigned int building_erased =
+        building_before - (data.building_coords + data.building_outline_coords);
 
-    std::ofstream ofs{temp_file, std::ios::app};
+    std::ofstream ofs {temp_file, std::ios::app};
     std::println(ofs,
                  "SMOOTHING {} {} {} {}",
                  ground_before,
@@ -230,7 +240,8 @@ void inspect(const Option& opt) {
     std::println(ofs, "{} {} {} {}", data.rows, data.cols, data.x, data.z);
     for (int i = 0; i < data.rows; ++i) {
         for (int j = 0; j < data.cols; ++j) {
-            std::println(ofs, "{} {} {}",
+            std::println(ofs,
+                         "{} {} {}",
                          data.at(i, j),
                          static_cast<int>(data.type_at(i, j)),
                          originally_missing[i * data.cols + j] ? 1 : 0);
@@ -239,7 +250,8 @@ void inspect(const Option& opt) {
     ofs.close();
 
     // Pythonのビューアを起動
-    const int result = std::system("python ./tools/inspector.py inspector_temp.dat");
+    const int result =
+        std::system("python ./tools/inspector.py inspector_temp.dat");
     std::filesystem::remove(temp_file);
     if (result != 0)
         throw std::runtime_error("inspect: integrated viewer failed to start");
@@ -255,7 +267,8 @@ int main(int argc, const char** argv) {
     try {
         // コマンドを登録
         add_command("all", "すべてのアルゴリズムとVRML化を実行", all);
-        add_command("dry-run", "すべてのアルゴリズム実行(VRML化はしない)", dry_run);
+        add_command(
+            "dry-run", "すべてのアルゴリズム実行(VRML化はしない)", dry_run);
 
         add_command("show-heights", "点群の高さを図示", show_heights);
         add_command("show-classify", "classifyの結果を図示", show_classify);
@@ -265,8 +278,9 @@ int main(int argc, const char** argv) {
             "report-heights", "点群の高さの度数分布表を表示", report_heights);
         add_command("gen-points", "地図データから点群を直接出力", gen_points);
 
-
-        add_command("inspect", "すべてのアルゴリズムを実行し、総合ビューアを起動", inspect);
+        add_command("inspect",
+                    "すべてのアルゴリズムを実行し、総合ビューアを起動",
+                    inspect);
 
         add_command("test", "テスト用コマンド", test);
 

@@ -92,6 +92,7 @@ MapData read_map(const std::vector<std::string>& files) {
         .grid = std::move(grid),
         .types = std::vector(rows * cols, Type::Unknown),
         .buildings = std::vector<Building>(),
+        .others = std::vector<std::set<Coord>>(),
         .x = min_x,
         .z = min_z,
         .rows = rows,

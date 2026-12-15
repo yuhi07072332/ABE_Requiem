@@ -6,6 +6,7 @@
 #include <limits>
 #include <optional>
 #include <print>
+#include <queue>
 #include <ranges>
 #include <set>
 #include <utility>
@@ -18,7 +19,7 @@ namespace views = std::views;
 // clang-format off
 
 /// 4近傍
-[[maybe_unused]] constexpr std::array<Coord, 4> n4_dirs = {{
+constexpr std::array<Coord, 4> n4_dirs = {{
     {0, -1},
     {-1, 0},
     {0, 1},
@@ -37,6 +38,12 @@ constexpr std::array<Coord, 8> n8_dirs = {{
     {-1, -1},
 }};
 
+// clang-format on
+
+constexpr double SUB_BUILDING_HEIGHT_DIFF = 4.0;
+
+auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
+
 void Building::append(Coord c) {
     coords.insert(c);
     top_left.i = std::min(top_left.i, c.i);
@@ -45,16 +52,114 @@ void Building::append(Coord c) {
     bottom_right.j = std::max(bottom_right.j, c.j);
 }
 
-// clang-format on
+static void scan_outlines(const MapData& data, Building& building);
 
-// bool is_n4(Coord dir) { return dir.i == 0 || dir.j == 0; }
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       建物分割                          ║
+// ╚═════════════════════════════════════════════════════════╝
 
-auto indices(auto a, auto b) { return views::iota(decltype(b)(a), b); }
+struct SubBuilding {
+    Building building;
+    std::size_t parent;
+};
+
+static void mark_outline(MapData& data, Building& building) {
+    building.has_inner = false;
+    for (Coord c : building.coords) {
+        for (Coord dc : n4_dirs) {
+            if (!building.coords.contains(c + dc)) {
+                data.type_at(c) = Type::BuildingOutline;
+                break;
+            }
+        }
+    }
+    for (Coord c : building.coords) {
+        if (data.type_at(c) != Type::BuildingOutline) continue;
+        for (Coord dc : n8_dirs) {
+            const Coord neighbor = c + dc;
+            if (building.coords.contains(neighbor)
+                && data.type_at(neighbor) == Type::Building) {
+                building.has_inner = true;
+                break;
+            }
+        }
+        if (building.has_inner) break;
+    }
+}
+
+static bool is_valid(const Building& building) {
+    const int rows = building.bottom_right.i - building.top_left.i + 1;
+    const int cols = building.bottom_right.j - building.top_left.j + 1;
+    return building.has_inner && rows > 2 && cols > 2
+           && building.coords.size() >= 10 && !building.outline_paths.empty();
+}
+
+static bool prepare_building(MapData& data, Building& building) {
+    building.outline_paths.clear();
+    for (Coord c : building.coords)
+        data.type_at(c) = Type::Building;
+    mark_outline(data, building);
+    scan_outlines(data, building);
+    return is_valid(building);
+}
+
+///@brief Buildingを高さ差で分割
+static std::vector<SubBuilding> split_by_height(
+    const std::vector<Building>& parents, const MapData& data) {
+    std::vector<SubBuilding> result;
+    for (const auto [parent_index, parent] : parents | views::enumerate) {
+        std::set<Coord> visited;
+        for (Coord start : parent.coords) {
+            if (!visited.insert(start).second) continue;
+            SubBuilding sub {Building {},
+                             static_cast<std::size_t>(parent_index)};
+            std::queue<Coord> pending;
+            pending.push(start);
+            while (!pending.empty()) {
+                const Coord c = pending.front();
+                pending.pop();
+                sub.building.append(c);
+                for (Coord direction : n4_dirs) {
+                    const Coord next = c + direction;
+                    if (!parent.coords.contains(next) || visited.contains(next))
+                        continue;
+                    if (data.is_missing(c) || data.is_missing(next)
+                        || std::abs(data.at(c) - data.at(next))
+                               >= SUB_BUILDING_HEIGHT_DIFF)
+                        continue;
+                    visited.insert(next);
+                    pending.push(next);
+                }
+            }
+            result.push_back(std::move(sub));
+        }
+    }
+    return result;
+}
+
+static void erase_coords(Building& building, const std::set<Coord>& coords) {
+    for (Coord c : coords)
+        building.coords.erase(c);
+    building.top_left = {std::numeric_limits<int>::max(),
+                         std::numeric_limits<int>::max()};
+    building.bottom_right = {0, 0};
+    building.has_inner = false;
+    building.outline_paths.clear();
+    for (Coord c : building.coords) {
+        building.top_left.i = std::min(building.top_left.i, c.i);
+        building.top_left.j = std::min(building.top_left.j, c.j);
+        building.bottom_right.i = std::max(building.bottom_right.i, c.i);
+        building.bottom_right.j = std::max(building.bottom_right.j, c.j);
+    }
+}
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       輪郭検出                          ║
+// ╚═════════════════════════════════════════════════════════╝
 
 struct TraceState {
     Coord current;
     Coord backtrack;
-
     auto operator<=>(const TraceState&) const = default;
 };
 
@@ -63,7 +168,6 @@ static std::optional<TraceState> trace_next(TraceState state,
                                             const Building& building,
                                             const std::set<Coord>& visited) {
     auto [current, backtrack] = state;
-
     int b_dir = -1;
     for (auto [i, dc] : n8_dirs | views::enumerate) {
         if (dc + current == backtrack) {
@@ -71,50 +175,33 @@ static std::optional<TraceState> trace_next(TraceState state,
             break;
         }
     }
-
     if (b_dir == -1) return std::nullopt;
-
     for (int i : indices(0, n8_dirs.size())) {
         int dir = (b_dir + i + 1) % 8;
         Coord nc = current + n8_dirs.at(dir);
-
         if (!data.contains(nc) || data.type_at(nc) != Type::BuildingOutline)
             continue;
         if (!building.coords.contains(nc)) continue;
         if (visited.contains(nc)) continue;
-
         int prev_dir = (dir + 7) % 8;
         return TraceState {.current = nc,
                            .backtrack = current + n8_dirs.at(prev_dir)};
     }
-
     return std::nullopt;
 }
 
-/// @brief Moore neighborhood tracingを使ってbeginから建物の輪郭を
-/// 時計回りに探索する
-///
-/// @details
-/// * 輪郭が閉路でなかった場合はnulloptを返す
-/// * 閉路の末尾の点は最初の点と一致する
-/// 参考:
-/// https://www.imageprocessingplace.com/downloads_V3/root_downloads/tutorials/contour_tracing_Abeer_George_Ghuneim/moore.html
+/// @brief Moore neighborhood
+/// tracingを使ってbeginから建物の輪郭を時計回りに探索する
 static std::optional<std::vector<Coord>> mnt(const MapData& data,
                                              Coord begin,
                                              const Building& building,
                                              const std::set<Coord>& visited) {
     assert(data.type_at(begin) == Type::BuildingOutline);
-
-    // 輪郭が閉曲線じゃない場合の無限ループを防ぐため、stateが重複しているかどうかも判定する
     std::set<TraceState> visited_state;
-
     TraceState init_state = {.current = begin,
                              .backtrack = begin - Coord {0, 1}};
-
     std::vector<Coord> outline_path = {begin};
-
     std::optional<TraceState> curr_state = init_state;
-
     while (true) {
         if (auto [_, inserted] = visited_state.insert(*curr_state); !inserted)
             break;
@@ -125,17 +212,13 @@ static std::optional<std::vector<Coord>> mnt(const MapData& data,
             return outline_path;
         }
         assert(building.coords.contains(curr_state->current));
-
         outline_path.push_back(curr_state->current);
     }
-
     return std::nullopt;
 }
 
-/// @brief Buildingの全ての輪郭を時計回りの閉路としてoutline_pathsに格納
 static void scan_outlines(const MapData& data, Building& building) {
     std::set<Coord> visited;
-
     for (Coord c : building.coords) {
         if (visited.contains(c)) continue;
         if (data.type_at(c) == Type::BuildingOutline) {
@@ -148,45 +231,40 @@ static void scan_outlines(const MapData& data, Building& building) {
     }
 }
 
+// ╔═════════════════════════════════════════════════════════╗
+// ║                        輪郭削減                         ║
+// ╚═════════════════════════════════════════════════════════╝
+
 /// @brief outline_pathに対して直線の簡略化を行う
 [[maybe_unused]] static void simplify_outline_old(
-    Building& building, std::vector<Coord>& outline_path) {
+    std::vector<Coord>& outline_path) {
     if (outline_path.size() < 2) return;
-
     std::set<Coord> vertices {outline_path.front()};
-
     Coord prev_dir = outline_path.at(1) - outline_path.at(0);
-
     for (std::size_t i = 0; i < outline_path.size(); ++i) {
         const Coord dir =
             outline_path.at((i + 1) % outline_path.size()) - outline_path.at(i);
         if (dir != prev_dir) vertices.insert(outline_path.at(i));
         prev_dir = dir;
     }
-
     std::vector<Coord> simplified_path;
-
-    for (Coord c : outline_path) {
-        if (!vertices.contains(c)) building.coords.erase(c);
-        else simplified_path.push_back(c);
-    }
-
+    for (Coord c : outline_path)
+        if (vertices.contains(c)) simplified_path.push_back(c);
     outline_path = std::move(simplified_path);
 }
 
 /// @brief RDPアルゴリズムを再帰的に適用して中間座標を削除する
-static void rdp(Building& building,
-                const std::vector<Coord>& outline_path,
-                std::size_t first,
-                std::size_t last,
-                long double epsilon_squared,
-                const auto& erase) {
+[[maybe_unused]] static void rdp(Building& building,
+                                 const std::vector<Coord>& outline_path,
+                                 std::size_t first,
+                                 std::size_t last,
+                                 long double epsilon_squared,
+                                 const auto& erase) {
     const Coord begin = outline_path[first];
     const Coord end = outline_path[last];
     const long double di = static_cast<long double>(end.i) - begin.i;
     const long double dj = static_cast<long double>(end.j) - begin.j;
     const long double length_squared = di * di + dj * dj;
-
     long double max_distance_squared = -1;
     std::size_t farthest = first;
     for (std::size_t i = first + 1; i < last; ++i) {
@@ -194,21 +272,15 @@ static void rdp(Building& building,
             static_cast<long double>(outline_path[i].i) - begin.i;
         const long double pj =
             static_cast<long double>(outline_path[i].j) - begin.j;
-        long double distance_squared;
-
-        if (length_squared == 0) {
-            distance_squared = pi * pi + pj * pj;
-        } else {
-            const long double cross = pi * dj - pj * di;
-            distance_squared = cross * cross / length_squared;
-        }
-
+        const long double distance_squared =
+            length_squared == 0
+                ? pi * pi + pj * pj
+                : (pi * dj - pj * di) * (pi * dj - pj * di) / length_squared;
         if (distance_squared > max_distance_squared) {
             max_distance_squared = distance_squared;
             farthest = i;
         }
     }
-
     if (max_distance_squared > epsilon_squared) {
         rdp(building, outline_path, first, farthest, epsilon_squared, erase);
         rdp(building, outline_path, farthest, last, epsilon_squared, erase);
@@ -220,15 +292,11 @@ static void rdp(Building& building,
     }
 }
 
-/// @brief 輪郭のパスに対してRDPアルゴリズムで削減を行う
-///
-/// @details
-/// 参考:
-/// https://en.wikipedia.org/wiki/Ramer%E2%80%93Douglas%E2%80%93Peucker_algorithm
-[[maybe_unused]] static void simplify_outlines(MapData& data, Building& building, std::uint32_t epsilon) {
+[[maybe_unused]] static void simplify_outlines(MapData& data,
+                                               Building& building,
+                                               std::uint32_t epsilon) {
     for (auto& outline_path : building.outline_paths) {
         if (outline_path.size() < 3) continue;
-
         const long double epsilon_squared =
             static_cast<long double>(epsilon) * epsilon;
         rdp(building,
@@ -236,43 +304,137 @@ static void rdp(Building& building,
             0,
             outline_path.size() - 1,
             epsilon_squared,
-            [&](Coord c){
+            [&](Coord c) {
                 building.coords.erase(c);
                 data.at(c) = std::numeric_limits<double>::quiet_NaN();
             });
-
         std::vector<Coord> simplified_path;
         simplified_path.reserve(outline_path.size());
-        for (Coord c : outline_path) {
+        for (Coord c : outline_path)
             if (building.coords.contains(c)) simplified_path.push_back(c);
-        }
         outline_path = std::move(simplified_path);
     }
 }
 
-/// @brief 建物に対して輪郭追跡と輪郭削減を行う
-void process_buildings(MapData& data, [[maybe_unused]] std::uint32_t level) {
-    std::println("輪郭追跡...");
-    for (auto& building : data.buildings) scan_outlines(data, building);
-    std::println("輪郭平滑化...");
-    for (auto& building : data.buildings) {
-        const std::size_t before = building.coords.size();
-        for (auto& o : building.outline_paths)
-            simplify_outline_old(building, o);
-        // simplify_outlines(data, building, level);
-        const std::size_t after = building.coords.size();
-        data.building_outline_coords -= before - after;
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       ノイズ削減                        ║
+// ╚═════════════════════════════════════════════════════════╝
+
+static std::optional<double> maximum_height(const Building& building,
+                                            const MapData& data) {
+    std::optional<double> maximum;
+    for (Coord c : building.coords) {
+        if (!data.is_missing(c)) {
+            maximum = std::max(maximum.value_or(data.at(c)), data.at(c));
+        }
     }
+    return maximum;
 }
 
-/// @brief 各建物の全点に n * n のメディアンフィルターを適用する
-///
-/// @details 中央値は同じ建物に属する有効な点だけから求める。全ての
-/// 中央値を計算してから反映するため、ある点の更新結果が別の点の計算に
-/// 影響することはない。
+static bool is_parent_noise(const Building& building,
+                            std::optional<double> sub_maximum_height,
+                            const MapData& data) {
+    constexpr double MIN_HEIGHT_VARIANCE = 4.0;
+    constexpr double MAX_HEIGHT_ABOVE_SUB = 10.0;
+
+    const auto building_maximum_height = maximum_height(building, data);
+    if (!building_maximum_height || !sub_maximum_height) return false;
+    if (*building_maximum_height - *sub_maximum_height > MAX_HEIGHT_ABOVE_SUB) {
+        return false;
+    }
+
+    std::size_t count = 0;
+    double mean = 0.0;
+    double squared_deviation_sum = 0.0;
+    for (Coord c : building.coords) {
+        if (data.is_missing(c)) continue;
+
+        ++count;
+        const double delta = data.at(c) - mean;
+        mean += delta / static_cast<double>(count);
+        squared_deviation_sum += delta * (data.at(c) - mean);
+    }
+
+    return count >= 2
+           && squared_deviation_sum / static_cast<double>(count)
+                  >= MIN_HEIGHT_VARIANCE;
+}
+
+// ╔═════════════════════════════════════════════════════════╗
+// ║                       メイン処理                        ║
+// ╚═════════════════════════════════════════════════════════╝
+
+static void update_building_counts(MapData& data) {
+    data.building_coords = 0;
+    data.building_outline_coords = 0;
+    data.other_coords = 0;
+    for (int i = 0; i < data.rows; ++i)
+        for (int j = 0; j < data.cols; ++j) {
+            switch (data.type_at(i, j)) {
+                case Type::Building:
+                    ++data.building_coords;
+                    break;
+                case Type::BuildingOutline:
+                    ++data.building_outline_coords;
+                    break;
+                case Type::Other:
+                    ++data.other_coords;
+                    break;
+                default:
+                    break;
+            }
+        }
+}
+
+/// @brief 建物に対して建物分割と輪郭追跡を行う
+void process_buildings(MapData& data,
+                       [[maybe_unused]] std::uint32_t level,
+                       bool remove_parent_noise) {
+    std::println("建物分割 & 輪郭検出...");
+    std::vector<Building> parents = std::move(data.buildings);
+    std::vector<Building> buildings;
+    std::vector<std::size_t> valid_sub_counts(parents.size());
+    std::vector<std::optional<double>> valid_sub_maximum_heights(
+        parents.size());
+    for (SubBuilding& sub : split_by_height(parents, data)) {
+        if (!prepare_building(data, sub.building)) continue;
+        ++valid_sub_counts[sub.parent];
+        if (const auto maximum = maximum_height(sub.building, data)) {
+            auto& parent_maximum = valid_sub_maximum_heights[sub.parent];
+            if (!parent_maximum || *maximum > *parent_maximum) {
+                parent_maximum = *maximum;
+            }
+        }
+        erase_coords(parents[sub.parent], sub.building.coords);
+        buildings.push_back(std::move(sub.building));
+    }
+
+    for (auto [parent_index, parent] : parents | views::enumerate) {
+        if (parent.coords.empty()) continue;
+        if (!prepare_building(data, parent)) {
+            for (Coord c : parent.coords)
+                data.type_at(c) = Type::Other;
+        } else if (remove_parent_noise
+                   && valid_sub_counts[static_cast<std::size_t>(parent_index)]
+                          > 0
+                   && is_parent_noise(
+                       parent,
+                       valid_sub_maximum_heights[static_cast<std::size_t>(
+                           parent_index)],
+                       data)) {
+            for (Coord c : parent.coords)
+                data.type_at(c) = Type::Other;
+        } else {
+            buildings.push_back(std::move(parent));
+        }
+    }
+    data.buildings = std::move(buildings);
+    update_building_counts(data);
+}
+
 void median_filter_buildings(MapData& data, int n) {
     if (n <= 0) return;
-    std::println("中央値フィルタ...");
+    std::println("中央値フィルタ({0} * {0})...", n);
 
     const int before_center = n / 2;
     const int after_center = n - before_center;
@@ -291,8 +453,7 @@ void median_filter_buildings(MapData& data, int n) {
                      j < center.j + after_center;
                      ++j) {
                     const Coord nc {i, j};
-                    if (!data.contains(nc)
-                        || !building.coords.contains(nc)
+                    if (!data.contains(nc) || !building.coords.contains(nc)
                         || data.is_missing(nc)) {
                         continue;
                     }
