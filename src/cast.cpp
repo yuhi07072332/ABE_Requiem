@@ -53,7 +53,7 @@ static const std::array<CastConfig, 5> CAST_LIST = {{
         .wrl_path   = "1629_M.wrl",
         .x          = -7066,
         .y          = std::nullopt,
-        .z          = 32078,
+        .z          = 32692,
         .rotation_y = 5.9,
         .scale      = 20.0,
     },
