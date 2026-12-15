@@ -171,6 +171,16 @@ Option parse_args(int argc, const char** argv) {
         .store_into(opt.shadows)
         .help("影を描画する(Castle Model Viewerの拡張機能)");
 
+    parser.add_argument("--sun")
+        .flag()
+        .store_into(opt.sun)
+        .help("太陽・昼夜サイクル・移動する光源を追加する");
+
+    parser.add_argument("--day-duration")
+        .store_into(opt.day_duration)
+        .metavar("<SECONDS>")
+        .help("昼夜サイクルの1日の長さ(秒)[デフォルト=450.0]");
+
     parser.add_argument("--minecraft")
         .flag()
         .store_into(opt.minecraft)

@@ -28,6 +28,8 @@ struct Option {
     bool building_names = true;
     bool shadows = false;
     bool light = false;
+    bool sun = false;
+    double day_duration = 450.0;
     bool emphasize_outline = false;
     bool minecraft = false;
 
