@@ -1,4 +1,4 @@
-﻿#include <exception>
+#include <exception>
 #include <format>
 #include <fstream>
 #include <cstdlib>
@@ -132,6 +132,8 @@ void all(const Option& opt) {
                     .other = opt.other,
                     .light = opt.light,
                     .shadows = opt.shadows,
+                    .sun = opt.sun,
+                    .day_duration = opt.day_duration,
                     .colorful_buildings = opt.colorful_buildings,
                     .emphasize_outline = opt.emphasize_outline,
                     .minecraft = opt.minecraft,
