@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <map>
 #include <optional>
 #include <print>
 #include <queue>
@@ -332,33 +333,69 @@ static std::optional<double> maximum_height(const Building& building,
     return maximum;
 }
 
+/// 輪郭からの4近傍距離による建物領域の平均厚さを返す
+static double mean_thickness(const Building& building, const MapData& data) {
+    std::map<Coord, int> distances;
+    std::queue<Coord> pending;
+    for (Coord c : building.coords) {
+        if (data.type_at(c) == Type::BuildingOutline) {
+            distances.emplace(c, 0);
+            pending.push(c);
+        }
+    }
+
+    double thickness_sum = 0.0;
+    while (!pending.empty()) {
+        const Coord c = pending.front();
+        pending.pop();
+        const int distance = distances.at(c);
+        thickness_sum += 2 * distance + 1;
+        for (Coord dc : n4_dirs) {
+            const Coord nc = c + dc;
+            if (building.coords.contains(nc)
+                && distances.try_emplace(nc, distance + 1).second) {
+                pending.push(nc);
+            }
+        }
+    }
+
+    return distances.empty() ? 0.0 : thickness_sum / distances.size();
+}
+
 static bool is_parent_noise(const Building& building,
                             std::optional<double> sub_maximum_height,
                             const MapData& data) {
-    constexpr double MIN_HEIGHT_VARIANCE = 4.0;
+    constexpr std::array<Coord, 2> forward_dirs = {{{0, 1}, {1, 0}}};
+    constexpr double MIN_ROUGHNESS = 10.0;
     constexpr double MAX_HEIGHT_ABOVE_SUB = 10.0;
+    constexpr double MAX_MEAN_NOISE_THICKNESS = 6.0;
 
     const auto building_maximum_height = maximum_height(building, data);
     if (!building_maximum_height || !sub_maximum_height) return false;
     if (*building_maximum_height - *sub_maximum_height > MAX_HEIGHT_ABOVE_SUB) {
         return false;
     }
-
-    std::size_t count = 0;
-    double mean = 0.0;
-    double squared_deviation_sum = 0.0;
-    for (Coord c : building.coords) {
-        if (data.is_missing(c)) continue;
-
-        ++count;
-        const double delta = data.at(c) - mean;
-        mean += delta / static_cast<double>(count);
-        squared_deviation_sum += delta * (data.at(c) - mean);
+    if (mean_thickness(building, data) > MAX_MEAN_NOISE_THICKNESS) {
+        return false;
     }
 
-    return count >= 2
-           && squared_deviation_sum / static_cast<double>(count)
-                  >= MIN_HEIGHT_VARIANCE;
+    std::size_t edge_count = 0;
+    double squared_diff_sum = 0.0;
+    for (Coord c : building.coords) {
+        if (data.is_missing(c)) continue;
+        for (Coord dc : forward_dirs) {
+            const Coord nc = c + dc;
+            if (!building.coords.contains(nc) || data.is_missing(nc)) {
+                continue;
+            }
+            const double diff = data.at(c) - data.at(nc);
+            squared_diff_sum += diff * diff;
+            ++edge_count;
+        }
+    }
+
+    const double roughness = edge_count ? squared_diff_sum / edge_count : 0;
+    return roughness >= MIN_ROUGHNESS;
 }
 
 // ╔═════════════════════════════════════════════════════════╗
@@ -391,44 +428,59 @@ static void update_building_counts(MapData& data) {
 void process_buildings(MapData& data,
                        [[maybe_unused]] std::uint32_t level,
                        bool remove_parent_noise) {
-    std::println("建物分割 & 輪郭検出...");
     std::vector<Building> parents = std::move(data.buildings);
     std::vector<Building> buildings;
     std::vector<std::size_t> valid_sub_counts(parents.size());
     std::vector<std::optional<double>> valid_sub_maximum_heights(
         parents.size());
+    // サブ建物分割
     for (SubBuilding& sub : split_by_height(parents, data)) {
         if (!prepare_building(data, sub.building)) continue;
         ++valid_sub_counts[sub.parent];
-        if (const auto maximum = maximum_height(sub.building, data)) {
-            auto& parent_maximum = valid_sub_maximum_heights[sub.parent];
-            if (!parent_maximum || *maximum > *parent_maximum) {
-                parent_maximum = *maximum;
+        if (const auto max = maximum_height(sub.building, data)) {
+            auto& parent_max = valid_sub_maximum_heights[sub.parent];
+            if (!parent_max || *max > *parent_max) {
+                parent_max = *max;
             }
         }
         erase_coords(parents[sub.parent], sub.building.coords);
         buildings.push_back(std::move(sub.building));
     }
 
+    // 親建物処理
+    int noise_count = 0;
     for (auto [parent_index, parent] : parents | views::enumerate) {
         if (parent.coords.empty()) continue;
         if (!prepare_building(data, parent)) {
             for (Coord c : parent.coords)
                 data.type_at(c) = Type::Other;
-        } else if (remove_parent_noise
-                   && valid_sub_counts[static_cast<std::size_t>(parent_index)]
-                          > 0
-                   && is_parent_noise(
-                       parent,
-                       valid_sub_maximum_heights[static_cast<std::size_t>(
-                           parent_index)],
-                       data)) {
+            continue;
+        }
+        if (remove_parent_noise
+            && valid_sub_counts[static_cast<std::size_t>(parent_index)] > 0
+            && is_parent_noise(
+                parent,
+                valid_sub_maximum_heights[static_cast<std::size_t>(
+                    parent_index)],
+                data)) {
             for (Coord c : parent.coords)
                 data.type_at(c) = Type::Other;
+            noise_count++;
         } else {
             buildings.push_back(std::move(parent));
         }
     }
+
+    const int sub_count = buildings.size() - data.buildings.size();
+    std::println("  {}個のサブ建物を検出", sub_count);
+
+    if (remove_parent_noise) {
+        std::println("  {}個の親建物中{}個(~{}%)のノイズ建物を削除",
+                     parents.size(),
+                     noise_count,
+                     noise_count * 100 / parents.size());
+    }
+
     data.buildings = std::move(buildings);
     update_building_counts(data);
 }
