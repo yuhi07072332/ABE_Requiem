@@ -55,9 +55,12 @@ def load_points(path):
                 break
 
             if parts[0] == "SMOOTHING":
-                if len(parts) != 5:
+                if len(parts) not in (5, 7):
                     raise ValueError(f"{path}: SMOOTHING行が不正です")
-                smoothing = tuple(map(int, parts[1:]))
+                values_smoothing = tuple(map(int, parts[1:]))
+                if len(values_smoothing) == 4:
+                    values_smoothing = (*values_smoothing, 0, 0)
+                smoothing = values_smoothing
                 continue
 
             if len(parts) not in (2, 3):
@@ -80,7 +83,7 @@ def load_points(path):
         )
 
         if smoothing is None:
-            smoothing = (0, 0, 0, 0)
+            smoothing = (0, 0, 0, 0, 0, 0)
 
         return (
             heights,
@@ -193,7 +196,8 @@ def main():
     # データの読み込み
     (
         heights, origin_x, origin_z, types, missing_mask,
-        ground_before, ground_erased, building_before, building_erased
+        ground_before, ground_erased, building_before, building_erased,
+        other_before, other_erased,
     ) = load_points(input_path)
     reduced_data = load_reduced_points(input_path)
     if reduced_data is None:
@@ -335,9 +339,10 @@ def main():
 
     ground_rate = reduction_rate(ground_before, ground_erased)
     building_rate = reduction_rate(building_before, building_erased)
+    other_rate = reduction_rate(other_before, other_erased)
 
-    overall_before = ground_before + building_before
-    overall_erased = ground_erased + building_erased
+    overall_before = ground_before + building_before + other_before
+    overall_erased = ground_erased + building_erased + other_erased
     overall_rate = reduction_rate(overall_before, overall_erased)
 
     # 右側のレイアウトと概要表示
@@ -385,6 +390,7 @@ def main():
     reduction_form = QFormLayout()
     reduction_form.addRow("地面削減率", QLabel(f"{ground_rate:.1f}%"))
     reduction_form.addRow("建物削減率", QLabel(f"{building_rate:.1f}%"))
+    reduction_form.addRow("Other削減率", QLabel(f"{other_rate:.1f}%"))
     right_layout.addLayout(reduction_form)
 
     overall_label = QLabel(f"全体削減率  {overall_rate:.1f}%")
