@@ -19,24 +19,66 @@ struct CastConfig {
     double z;                       // 配置するワールドZ座標
     double rotation_y = 0.0;        // Y軸回転（ラジアン: 0.0 ~ 6.283）
     double scale = 1.0;             // スケール倍率
+
+    // アニメーション設定（anim_name が空なら静止）
+    // anim_name を指定すると、自動で以下が作られます:
+    //   - DEF <anim_name>Touch TouchSensor {}
+    //   - DEF <anim_name> Transform { children [ ... ] }
+    std::string_view anim_name = "";
+    std::string_view anim_vrml = ""; // TimeSensor / Interpolator / ROUTE をそのまま記述
 };
 
 // =========================================================================
-// ★ ここで4つのwrlファイルパスと位置座標を指定してください
+// ★ ここでwrlファイルパス・位置座標・個別アニメーションを指定してください
 // =========================================================================
 static const std::array<CastConfig, 5> CAST_LIST = {{
     {
         .wrl_path   = "Chuoji1124.wrl",
         .x          = -7416,
-        .y          = 43, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
+        .y          = std::nullopt, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
         .z          = 32641,
         .rotation_y = 0.0,
         .scale      = 120.0,
+        .anim_name  = "ChuojiAnim",
+        .anim_vrml  = R"(
+DEF ChuojiTimer TimeSensor {
+    cycleInterval 2.0
+    loop TRUE
+    startTime 0.0
+    stopTime 0.0
+}
+
+# scale=120.0 なので y=0.05 でワールド空間 約6m ジャンプ
+DEF ChuojiPos PositionInterpolator {
+    key [ 0.0, 0.5, 1.0 ]
+    keyValue [
+        0.0 0.0 0.0,
+        0.0 0.0 0.0,
+        0.0 0.0 0.0
+    ]
+}
+
+# 1回転を3分割（120度刻み）にしてクォータニオン補間でも確実に回るようにする
+DEF ChuojiRot OrientationInterpolator {
+    key [ 0.0, 0.3333, 0.6667, 1.0 ]
+    keyValue [
+        0.0 1.0 0.0 0.0,
+        0.0 1.0 0.0 2.0944,
+        0.0 1.0 0.0 4.1888,
+        0.0 1.0 0.0 6.2832
+    ]
+}
+
+ROUTE ChuojiTimer.fraction_changed TO ChuojiPos.set_fraction
+ROUTE ChuojiPos.value_changed TO ChuojiAnim.set_translation
+ROUTE ChuojiTimer.fraction_changed TO ChuojiRot.set_fraction
+ROUTE ChuojiRot.value_changed TO ChuojiAnim.set_rotation
+)",
     },
     {
         .wrl_path   = "1628_K.wrl",
         .x          = -7130,
-        .y          = 35, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
+        .y          = 35,
         .z          = 32841,
         .rotation_y = 3.14,
         .scale      = 20.0,
@@ -44,17 +86,17 @@ static const std::array<CastConfig, 5> CAST_LIST = {{
     {
         .wrl_path   = "1627_S.wrl",
         .x          = -7130,
-        .y          = 20,
+        .y          = std::nullopt,
         .z          = 32811,
         .rotation_y = 0.0,
         .scale      = 20.0,
     },
     {
         .wrl_path   = "1629_M.wrl",
-        .x          = -7066,
+        .x          = -7078,
         .y          = std::nullopt,
         .z          = 32692,
-        .rotation_y = 5.9,
+        .rotation_y = 0.0,
         .scale      = 20.0,
     },
     {
@@ -62,7 +104,7 @@ static const std::array<CastConfig, 5> CAST_LIST = {{
         .x          = -7078,
         .y          = std::nullopt,
         .z          = 32731,
-        .rotation_y = 2.7,
+        .rotation_y = 0.0,
         .scale      = 20.0,
     },
 }};
@@ -112,20 +154,39 @@ static std::optional<std::string> load_wrl_body(const std::filesystem::path& pat
     return oss.str();
 }
 
-/// 地面と建物の両方が出力されるメインVRMLストリームに人物を配置する
 /// 人物専用のVRMLストリームに人物を配置する
 void export_casts(std::ostream& out, const MapData& data) {
     std::println(out, "#VRML V2.0 utf8");
 
-    constexpr std::string_view TRANSFORM_HEADER = R"(
+    // 静止キャラ用テンプレート
+    constexpr std::string_view STATIC_HEADER = R"(
 Transform {{
     translation {0:.3f} {1:.3f} {2:.3f}
     rotation 0 1 0 {3:.4f}
     scale {4:.4f} {4:.4f} {4:.4f}
     children [
 )";
+    constexpr std::string_view STATIC_FOOTER = R"(
+    ]
+}}
+)";
 
-    constexpr std::string_view TRANSFORM_FOOTER = R"(
+    // アニメーションキャラ用テンプレート
+    // 外側: 配置用 Transform + TouchSensor
+    // 内側: アニメーション用 Transform (DEF {0})
+    constexpr std::string_view ANIM_HEADER = R"(
+Transform {{
+    translation {1:.3f} {2:.3f} {3:.3f}
+    rotation 0 1 0 {4:.4f}
+    scale {5:.4f} {5:.4f} {5:.4f}
+    children [
+        DEF {0}Touch TouchSensor {{}}
+        DEF {0} Transform {{
+            children [
+)";
+    constexpr std::string_view ANIM_FOOTER = R"(
+            ]
+        }}
     ]
 }}
 )";
@@ -142,15 +203,29 @@ Transform {{
 
         const double pos_y = cast.y.value_or(find_ground_y(data, cast.x, cast.z));
 
-        std::print(out,
-                   TRANSFORM_HEADER,
-                   cast.x,
-                   pos_y,
-                   cast.z,
-                   cast.rotation_y,
-                   cast.scale);
-        out << *body;
-        std::print(out, TRANSFORM_FOOTER);
+        if (!cast.anim_name.empty()) {
+            std::print(out,
+                       ANIM_HEADER,
+                       cast.anim_name,
+                       cast.x,
+                       pos_y,
+                       cast.z,
+                       cast.rotation_y,
+                       cast.scale);
+            out << *body;
+            std::print(out, ANIM_FOOTER);
+            out << cast.anim_vrml << '\n';
+        } else {
+            std::print(out,
+                       STATIC_HEADER,
+                       cast.x,
+                       pos_y,
+                       cast.z,
+                       cast.rotation_y,
+                       cast.scale);
+            out << *body;
+            std::print(out, STATIC_FOOTER);
+        }
         ++placed_count;
     }
 
