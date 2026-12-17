@@ -20,25 +20,60 @@ struct CastConfig {
     double rotation_y = 0.0;        // Y軸回転（ラジアン: 0.0 ~ 6.283）
     double scale = 1.0;             // スケール倍率
 
-    // アニメーション設定（false なら静止したまま）
-    bool animate = false;           // クリック時にアニメーションさせるか
-    double jump_height = 3.0;       // ジャンプの高さ（メートル）
-    double spins = 5.0;             // 回転数（5.0 = 5回転）
-    double duration = 2.0;          // アニメーション時間（秒）
-    bool loop = false;
+    // アニメーション設定（anim_name が空なら静止）
+    // anim_name を指定すると、自動で以下が作られます:
+    //   - DEF <anim_name>Touch TouchSensor {}
+    //   - DEF <anim_name> Transform { children [ ... ] }
+    std::string_view anim_name = "";
+    std::string_view anim_vrml = ""; // TimeSensor / Interpolator / ROUTE をそのまま記述
 };
 
+// =========================================================================
+// ★ ここでwrlファイルパス・位置座標・個別アニメーションを指定してください
+// =========================================================================
 static const std::array<CastConfig, 5> CAST_LIST = {{
     {
         .wrl_path   = "Chuoji1124.wrl",
         .x          = -7416,
-        .y          = std::nullopt,
+        .y          = std::nullopt, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
         .z          = 32641,
         .rotation_y = 0.0,
         .scale      = 120.0,
-        .animate    = true,         // ★ このキャラだけ動かす
-        .jump_height = 10.0,         //   高めにジャンプ
-        .spins      = 5.0,
+        .anim_name  = "ChuojiAnim",
+        .anim_vrml  = R"(
+DEF ChuojiTimer TimeSensor {
+    cycleInterval 2.0
+    loop TRUE
+    startTime 0.0
+    stopTime 0.0
+}
+
+# scale=120.0 なので y=0.05 でワールド空間 約6m ジャンプ
+DEF ChuojiPos PositionInterpolator {
+    key [ 0.0, 0.5, 1.0 ]
+    keyValue [
+        0.0 0.0 0.0,
+        0.0 0.0 0.0,
+        0.0 0.0 0.0
+    ]
+}
+
+# 1回転を3分割（120度刻み）にしてクォータニオン補間でも確実に回るようにする
+DEF ChuojiRot OrientationInterpolator {
+    key [ 0.0, 0.3333, 0.6667, 1.0 ]
+    keyValue [
+        0.0 1.0 0.0 0.0,
+        0.0 1.0 0.0 2.0944,
+        0.0 1.0 0.0 4.1888,
+        0.0 1.0 0.0 6.2832
+    ]
+}
+
+ROUTE ChuojiTimer.fraction_changed TO ChuojiPos.set_fraction
+ROUTE ChuojiPos.value_changed TO ChuojiAnim.set_translation
+ROUTE ChuojiTimer.fraction_changed TO ChuojiRot.set_fraction
+ROUTE ChuojiRot.value_changed TO ChuojiAnim.set_rotation
+)",
     },
     {
         .wrl_path   = "1628_K.wrl",
@@ -47,7 +82,6 @@ static const std::array<CastConfig, 5> CAST_LIST = {{
         .z          = 32841,
         .rotation_y = 3.14,
         .scale      = 20.0,
-        // animate を書かなければ false（動かない）
     },
     {
         .wrl_path   = "1627_S.wrl",
@@ -56,10 +90,6 @@ static const std::array<CastConfig, 5> CAST_LIST = {{
         .z          = 32811,
         .rotation_y = 0.0,
         .scale      = 20.0,
-        .animate    = true,         // ★ このキャラも動かす
-        .jump_height = 2.0,
-        .spins      = 1.0,          //   1回転だけ
-        .duration   = 1.0,
     },
     {
         .wrl_path   = "1629_M.wrl",
@@ -124,7 +154,6 @@ static std::optional<std::string> load_wrl_body(const std::filesystem::path& pat
     return oss.str();
 }
 
-/// 地面と建物の両方が出力されるメインVRMLストリームに人物を配置する
 /// 人物専用のVRMLストリームに人物を配置する
 void export_casts(std::ostream& out, const MapData& data) {
     std::println(out, "#VRML V2.0 utf8");
@@ -143,57 +172,27 @@ Transform {{
 )";
 
     // アニメーションキャラ用テンプレート
+    // 外側: 配置用 Transform + TouchSensor
+    // 内側: アニメーション用 Transform (DEF {0})
     constexpr std::string_view ANIM_HEADER = R"(
 Transform {{
     translation {1:.3f} {2:.3f} {3:.3f}
     rotation 0 1 0 {4:.4f}
     scale {5:.4f} {5:.4f} {5:.4f}
     children [
-        DEF CastTouch_{0} TouchSensor {{}}
-        DEF CastAnim_{0} Transform {{
+        DEF {0}Touch TouchSensor {{}}
+        DEF {0} Transform {{
             children [
 )";
-
     constexpr std::string_view ANIM_FOOTER = R"(
             ]
         }}
     ]
 }}
-
-DEF CastTimer_{0} TimeSensor {{
-    cycleInterval {1:.2f}
-    loop FALSE
-    startTime 0.0
-    stopTime 0.0
-}}
-
-DEF CastPos_{0} PositionInterpolator {{
-    key [ 0.0, 0.5, 1.0 ]
-    keyValue [
-        0.0 0.0 0.0,
-        0.0 {2:.4f} 0.0,
-        0.0 0.0 0.0
-    ]
-}}
-
-DEF CastRot_{0} OrientationInterpolator {{
-    key [ 0.0, 1.0 ]
-    keyValue [
-        0.0 1.0 0.0 0.0,
-        0.0 1.0 0.0 {3:.4f}
-    ]
-}}
-
-ROUTE CastTouch_{0}.touchTime TO CastTimer_{0}.set_startTime
-ROUTE CastTimer_{0}.fraction_changed TO CastPos_{0}.set_fraction
-ROUTE CastPos_{0}.value_changed TO CastAnim_{0}.set_translation
-ROUTE CastTimer_{0}.fraction_changed TO CastRot_{0}.set_fraction
-ROUTE CastRot_{0}.value_changed TO CastAnim_{0}.set_rotation
 )";
 
     std::size_t placed_count = 0;
-    for (std::size_t i = 0; i < CAST_LIST.size(); ++i) {
-        const auto& cast = CAST_LIST[i];
+    for (const auto& cast : CAST_LIST) {
         auto body = load_wrl_body(cast.wrl_path);
         if (!body) {
             std::println(stderr,
@@ -204,25 +203,18 @@ ROUTE CastRot_{0}.value_changed TO CastAnim_{0}.set_rotation
 
         const double pos_y = cast.y.value_or(find_ground_y(data, cast.x, cast.z));
 
-        if (cast.animate) {
-            const double scaled_jump = cast.jump_height / cast.scale;
-            const double total_angle = 2.0 * 3.141592653589793 * cast.spins;
-
+        if (!cast.anim_name.empty()) {
             std::print(out,
                        ANIM_HEADER,
-                       i,
+                       cast.anim_name,
                        cast.x,
                        pos_y,
                        cast.z,
                        cast.rotation_y,
                        cast.scale);
             out << *body;
-            std::print(out,
-                       ANIM_FOOTER,
-                       i,
-                       cast.duration,
-                       scaled_jump,
-                       total_angle);
+            std::print(out, ANIM_FOOTER);
+            out << cast.anim_vrml << '\n';
         } else {
             std::print(out,
                        STATIC_HEADER,
@@ -234,7 +226,6 @@ ROUTE CastRot_{0}.value_changed TO CastAnim_{0}.set_rotation
             out << *body;
             std::print(out, STATIC_FOOTER);
         }
-
         ++placed_count;
     }
 
