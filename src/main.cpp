@@ -1,4 +1,4 @@
-﻿#include <cstdlib>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -194,10 +194,10 @@ void inspect(const Option& opt) {
     }
 
     // アルゴリズムを実行１
-    std::println("{}", "分類" | hl);
+    std::println("{}", "分類..." | hl);
     classify_map(data);
 
-    std::println("{}", "欠損点補間" | hl);
+    std::println("{}", "欠損点補間..." | hl);
     fill_missing(data);
 
     // 一時ファイルにデータを保存
@@ -218,28 +218,42 @@ void inspect(const Option& opt) {
     }
 
     // アルゴリズムを実行２
-    std::println("{}", "建物処理" | hl);
+    std::println("{}", "建物処理..." | hl);
     process_buildings(data, opt.smooth_outline, opt.remove_building_noise);
-    std::println("{}", "地面平滑化" | hl);
-    const unsigned int ground_before = data.ground_coords;
-    smooth_ground(data, opt.smooth_ground_block, opt.smooth_ground_threshold);
-    const unsigned int ground_erased = ground_before - data.ground_coords;
+    median_filter_buildings(data, opt.median_filter);
 
-    std::println("{}", "建物平滑化" | hl);
-    const unsigned int building_before =
+    if (opt.other) {
+        std::println("{}", "Other処理..." | hl);
+        process_others(data);
+    }
+
+    const int ground_before = data.ground_coords;
+    const int building_before =
         data.building_coords + data.building_outline_coords;
+    const int other_before = data.other_coords;
+
+    std::println("{}", "地面平滑化..." | hl);
+    smooth_ground(data, opt.smooth_ground_block, opt.smooth_ground_threshold);
+    const int ground_erased = ground_before - data.ground_coords;
+
+    std::println("{}", "建物平滑化..." | hl);
     smooth_buildings(
-        data, opt.smooth_ground_block, opt.smooth_building_threshold);
-    const unsigned int building_erased =
+        data, opt.smooth_building_block, opt.smooth_building_threshold);
+    const int building_erased =
         building_before - (data.building_coords + data.building_outline_coords);
+
+    const int other_after = opt.other ? data.other_coords : 0;
+    const int other_erased = other_before - other_after;
 
     std::ofstream ofs {temp_file, std::ios::app};
     std::println(ofs,
-                 "SMOOTHING {} {} {} {}",
+                 "SMOOTHING {} {} {} {} {} {}",
                  ground_before,
                  ground_erased,
                  building_before,
-                 building_erased);
+                 building_erased,
+                 other_before,
+                 other_erased);
 
     std::println(ofs, "REDUCED_MAP 1");
     std::println(ofs, "{} {} {} {}", data.rows, data.cols, data.x, data.z);
