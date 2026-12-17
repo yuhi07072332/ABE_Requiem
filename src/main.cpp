@@ -86,7 +86,7 @@ void exec_all(MapData& data, const Option& opt) {
                  percent,
                  hl,
                  deco::reset);
-    std::println("\n  高さの平均絶対誤差: {}",
+    std::println("\n  高さの平均絶対誤差: {:.2f}",
                  data.discrepancy_sum / data.grid.size());
     std::println("\n└{0:─^42}┘\n", "");
 }

@@ -19,6 +19,7 @@ struct CastConfig {
     double z;                       // 配置するワールドZ座標
     double rotation_y = 0.0;        // Y軸回転（ラジアン: 0.0 ~ 6.283）
     double scale = 1.0;             // スケール倍率
+    bool glow = false;              // 光らせる
 
     // アニメーション設定（anim_name が空なら静止）
     // anim_name を指定すると、自動で以下が作られます:
@@ -35,10 +36,11 @@ static const std::array<CastConfig, 5> CAST_LIST = {{
     {
         .wrl_path   = "Chuoji1124.wrl",
         .x          = -7416,
-        .y          = std::nullopt, // nulloptなら(x, z)の地面の高さを自動設定。直接数値(例: 12.5)も指定可
+        .y          = 42,
         .z          = 32641,
         .rotation_y = 0.0,
         .scale      = 120.0,
+        .glow = true,
         .anim_name  = "ChuojiAnim",
         .anim_vrml  = R"(
 DEF ChuojiTimer TimeSensor {
@@ -191,6 +193,15 @@ Transform {{
 }}
 )";
 
+    constexpr std::string_view GLOW = R"(
+PointLight {{
+    location {} {} {}
+    color 1.0 1.0 0.8     # 光の色
+    intensity 1.0         # 光の強さ（0.0〜1.0）
+    radius 50.0           # 光が届く範囲
+}}
+)";
+
     std::size_t placed_count = 0;
     for (const auto& cast : CAST_LIST) {
         auto body = load_wrl_body(cast.wrl_path);
@@ -226,8 +237,15 @@ Transform {{
             out << *body;
             std::print(out, STATIC_FOOTER);
         }
+
+        if (cast.glow) {
+            std::print(out, GLOW, cast.x, cast.y.value_or(0), cast.z);
+        }
         ++placed_count;
     }
+
+
+    std::println(out, GLOW, -7416, 47, 32641);
 
     std::println("人物配置完了 ({} / {} 体)", placed_count, CAST_LIST.size());
 }
