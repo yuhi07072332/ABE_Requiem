@@ -525,8 +525,10 @@ void median_filter_buildings(MapData& data, int n) {
             filtered_heights.emplace_back(center, *middle);
         }
 
-        for (const auto& [coord, height] : filtered_heights)
+        for (const auto& [coord, height] : filtered_heights) {
+            data.discrepancy_sum += std::abs(data.at(coord) - height);
             data.at(coord) = height;
+        }
     }
 }
 
